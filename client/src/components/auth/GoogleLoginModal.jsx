@@ -254,42 +254,44 @@ export default function GoogleLoginModal({ isOpen, onClose, onSuccess }) {
             </>
           )}
 
-          {/* Development / Testing Quick Sign-in */}
-          <div
-            style={{
-              width: '100%',
-              marginTop: '0.5rem',
-              paddingTop: '1rem',
-              borderTop: '1px dashed var(--border-color)',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-              Developer & Evaluation Mode:
-            </div>
-            <button
-              onClick={() => handleDevTestLogin('candidate')}
-              disabled={isSigningIn}
+          {/* Development / Testing Quick Sign-in (Hidden in production builds) */}
+          {!import.meta.env.PROD && (
+            <div
               style={{
                 width: '100%',
-                padding: '0.6rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.825rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.4rem',
+                marginTop: '0.5rem',
+                paddingTop: '1rem',
+                borderTop: '1px dashed var(--border-color)',
+                textAlign: 'center',
               }}
             >
-              <Sparkles size={14} color="var(--accent-secondary)" />
-              <span>Simulate Verified Google Sign-In</span>
-            </button>
-          </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+                Developer & Evaluation Mode:
+              </div>
+              <button
+                onClick={() => handleDevTestLogin('candidate')}
+                disabled={isSigningIn}
+                style={{
+                  width: '100%',
+                  padding: '0.6rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-tertiary)',
+                  border: '1px solid var(--border-color)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.825rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <Sparkles size={14} color="var(--accent-secondary)" />
+                <span>Simulate Verified Google Sign-In</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Privacy Note */}

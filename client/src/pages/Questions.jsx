@@ -83,7 +83,7 @@ export default function QuestionsPage() {
   };
 
   const handleToggleBookmark = (id) => {
-    toggleBookmark(id);
+    toggleBookmark(id, 'question');
     progress.refresh();
   };
 
@@ -109,7 +109,7 @@ export default function QuestionsPage() {
           <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>Technical Interview Q&A Library</h1>
         </div>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Master {interviewQuestionsData.length} in-depth technical interview questions with model answers, evaluation rubrics, and conceptual deep-dives across 15 core domains.
+          Master {interviewQuestionsData.length} in-depth technical interview questions with model answers, evaluation rubrics, and conceptual deep-dives across {CURRICULUM_SUBJECTS.length} core domains.
         </p>
       </div>
 

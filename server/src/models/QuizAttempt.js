@@ -8,6 +8,11 @@ const quizAttemptSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    submissionId: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
     quizId: {
       type: String,
       required: true,
@@ -18,6 +23,39 @@ const quizAttemptSchema = new mongoose.Schema(
       required: true,
       trim: true,
       index: true,
+    },
+    mode: {
+      type: String,
+      enum: ['practice', 'assessment', 'timed'],
+      default: 'practice',
+      index: true,
+    },
+    isTimed: {
+      type: Boolean,
+      default: false,
+    },
+    timedOut: {
+      type: Boolean,
+      default: false,
+    },
+    difficultyFilter: {
+      type: String,
+      default: 'all',
+      trim: true,
+    },
+    timeLimitSeconds: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    questionIds: {
+      type: [String],
+      default: [],
+    },
+    gradingStatus: {
+      type: String,
+      enum: ['verified', 'partial', 'unverified'],
+      default: 'verified',
     },
     totalQuestions: {
       type: Number,
@@ -52,6 +90,10 @@ const quizAttemptSchema = new mongoose.Schema(
         questionId: { type: String, required: true },
         selectedOption: { type: Number, required: true },
         isCorrect: { type: Boolean, required: true },
+        isUnanswered: { type: Boolean, default: false },
+        subject: { type: String, default: '' },
+        difficulty: { type: String, default: '' },
+        verified: { type: Boolean, default: true },
       },
     ],
   },
@@ -62,5 +104,14 @@ const quizAttemptSchema = new mongoose.Schema(
 
 // Compound index for querying a user's attempts per subject
 quizAttemptSchema.index({ userId: 1, subject: 1, completedAt: -1 });
+
+// Unique idempotency index for submissions that provide a submissionId
+quizAttemptSchema.index(
+  { submissionId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { submissionId: { $type: 'string' } },
+  }
+);
 
 export const QuizAttempt = mongoose.model('QuizAttempt', quizAttemptSchema);

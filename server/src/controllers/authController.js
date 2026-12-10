@@ -1,5 +1,6 @@
 import { verifyGoogleIdToken } from '../services/googleAuthService.js';
 import { dataService } from '../services/dataService.js';
+import { getSessionCookieName, getSessionCookieOptions } from '../utils/cookieConfig.js';
 
 /**
  * Handle Google Single Sign-On ID Token authentication
@@ -122,19 +123,14 @@ export function logout(req, res, next) {
     });
   }
 
-  const cookieName = process.env.SESSION_COOKIE_NAME || 'interview_hub_sid';
-  const isDeployed = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER) || Boolean(process.env.VERCEL);
+  const cookieName = getSessionCookieName();
+  const cookieOptions = getSessionCookieOptions();
 
   req.session.destroy((err) => {
     if (err) {
       return next(err);
     }
-    res.clearCookie(cookieName, {
-      path: '/',
-      httpOnly: true,
-      secure: isDeployed,
-      sameSite: isDeployed ? 'none' : 'lax',
-    });
+    res.clearCookie(cookieName, cookieOptions);
     return res.status(200).json({
       success: true,
       message: 'Logged out successfully.',

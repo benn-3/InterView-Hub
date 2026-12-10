@@ -34,8 +34,8 @@ export default function Bookmarks() {
     return interviewQuestionsData.filter(q => bookmarkIds.includes(q.id));
   }, [bookmarkIds]);
 
-  const handleToggleBookmark = (id) => {
-    toggleBookmark(id);
+  const handleToggleBookmark = (id, type = 'lesson') => {
+    toggleBookmark(id, type);
     progress.refresh();
   };
 
@@ -220,7 +220,7 @@ export default function Bookmarks() {
                         </button>
 
                         <button
-                          onClick={() => handleToggleBookmark(q.id)}
+                          onClick={() => handleToggleBookmark(q.id, 'question')}
                           title="Remove bookmark"
                           style={{
                             padding: '0.35rem 0.55rem',

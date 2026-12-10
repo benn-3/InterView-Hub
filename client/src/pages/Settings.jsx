@@ -29,12 +29,28 @@ import ConfirmModal from '../components/common/ConfirmModal';
 import GoogleLoginModal from '../components/auth/GoogleLoginModal';
 
 export default function SettingsPage() {
+  const { user, isAuthenticated, logout, updatePreferences } = useAuth();
   const [currentTheme, setCurrentTheme] = useState(() => getTheme());
+  const [dailyTopicsGoal, setDailyTopicsGoal] = useState(() => user?.preferences?.dailyGoalTopics || 5);
+  const [dailyQuestionsGoal, setDailyQuestionsGoal] = useState(() => user?.preferences?.dailyGoalQuestions || 8);
   const [confirmConfig, setConfirmConfig] = useState(null);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const progress = useProgress();
-  const { user, isAuthenticated, logout, updatePreferences } = useAuth();
+
+  const handleSaveGoals = async (e) => {
+    e.preventDefault();
+    const topicsVal = Math.min(50, Math.max(1, Number(dailyTopicsGoal) || 5));
+    const questionsVal = Math.min(100, Math.max(1, Number(dailyQuestionsGoal) || 8));
+    setDailyTopicsGoal(topicsVal);
+    setDailyQuestionsGoal(questionsVal);
+    if (isAuthenticated) {
+      await updatePreferences({ dailyGoalTopics: topicsVal, dailyGoalQuestions: questionsVal });
+      showNotice('Daily study goals updated and synced to cloud.');
+    } else {
+      showNotice('Daily study goals updated locally.');
+    }
+  };
 
   const handleThemeChange = (newTheme) => {
     setCurrentTheme(newTheme);
@@ -280,13 +296,87 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* Daily Study Goals */}
+      <div className="glass-panel" style={{ padding: '1.75rem' }}>
+        <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem' }}>
+          Daily Study Goals
+        </h2>
+        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
+          Customize your daily targets shown on the Dashboard and synced with your profile.
+        </p>
+
+        <form onSubmit={handleSaveGoals} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', alignItems: 'end' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+              Daily Topics Target (1–50)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={dailyTopicsGoal}
+              onChange={(e) => setDailyTopicsGoal(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '0.55rem 0.8rem',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-tertiary)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.9rem'
+              }}
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+              Daily Coding/SQL Target (1–100)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={dailyQuestionsGoal}
+              onChange={(e) => setDailyQuestionsGoal(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '0.55rem 0.8rem',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-tertiary)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.9rem'
+              }}
+            />
+          </div>
+
+          <button
+            type="submit"
+            style={{
+              padding: '0.6rem 1.15rem',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--accent-primary)',
+              color: '#ffffff',
+              border: 'none',
+              fontSize: '0.875rem',
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
+          >
+            Save Goals
+          </button>
+        </form>
+      </div>
+
       {/* Data Management Actions */}
       <div className="glass-panel" style={{ padding: '1.75rem' }}>
         <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-          Data & LocalStorage Management
+          Data & Cloud Sync Management
         </h2>
         <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
-          All data is strictly stored in your local browser storage. No remote servers are used.
+          {isAuthenticated
+            ? 'Clearing bookmarks or resetting progress updates both your browser storage and your MongoDB cloud profile.'
+            : 'Progress is stored in your local browser storage until you sign in with Google.'}
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>

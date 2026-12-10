@@ -157,7 +157,7 @@ export default function LoginPage() {
           Sign In to Your Account
         </h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '2rem', lineHeight: 1.5 }}>
-          Access your personal learning telemetry, saved questions, flashcards, and 15 technical curriculum tracks.
+          Access your personal learning telemetry, saved questions, flashcards, and 22 technical curriculum tracks.
         </p>
 
         {/* Error banner */}
@@ -212,38 +212,40 @@ export default function LoginPage() {
             <div ref={buttonContainerRef} style={{ display: 'flex', justifyContent: 'center', width: '100%' }} />
           )}
 
-          {/* Dev mode login button */}
-          <div
-            style={{
-              width: '100%',
-              marginTop: '0.5rem',
-              paddingTop: '1rem',
-              borderTop: '1px dashed var(--border-color)',
-            }}
-          >
-            <button
-              onClick={handleDevTestLogin}
-              disabled={isSigningIn}
+          {/* Dev mode login button (Hidden in production builds) */}
+          {!import.meta.env.PROD && (
+            <div
               style={{
                 width: '100%',
-                padding: '0.65rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.45rem',
+                marginTop: '0.5rem',
+                paddingTop: '1rem',
+                borderTop: '1px dashed var(--border-color)',
               }}
             >
-              <Sparkles size={15} color="var(--accent-secondary)" />
-              <span>Simulate Verified Google Sign-In</span>
-            </button>
-          </div>
+              <button
+                onClick={handleDevTestLogin}
+                disabled={isSigningIn}
+                style={{
+                  width: '100%',
+                  padding: '0.65rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-tertiary)',
+                  border: '1px solid var(--border-color)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.45rem',
+                }}
+              >
+                <Sparkles size={15} color="var(--accent-secondary)" />
+                <span>Simulate Verified Google Sign-In</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div style={{ marginTop: '2rem', fontSize: '0.825rem', color: 'var(--text-muted)' }}>

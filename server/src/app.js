@@ -14,6 +14,8 @@ import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import progressRoutes from './routes/progressRoutes.js';
 import quizRoutes from './routes/quizRoutes.js';
+import flashcardRoutes from './routes/flashcardRoutes.js';
+import learningRoutes from './routes/learningRoutes.js';
 
 export function createApp() {
   const app = express();
@@ -153,6 +155,8 @@ export function createApp() {
         users: '/api/users',
         progress: '/api/progress',
         quizzes: '/api/quizzes',
+        flashcards: '/api/flashcards',
+        learning: '/api/learning',
       },
     });
   });
@@ -172,6 +176,8 @@ export function createApp() {
   app.use('/api/users', userRoutes);
   app.use('/api/progress', progressRoutes);
   app.use('/api/quizzes', quizRoutes);
+  app.use('/api/flashcards', flashcardRoutes);
+  app.use('/api/learning', learningRoutes);
 
   // 9. 404 Handlers
   app.use('/api', (req, res) => {

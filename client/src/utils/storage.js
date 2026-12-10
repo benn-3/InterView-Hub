@@ -1,5 +1,6 @@
 // LocalStorage Utility Module - Centralized Storage Architecture with Cloud Sync
-import { progressApi } from '../services/api';
+import { progressApi } from '../services/api.js';
+import { calculateNextReview, DEFAULT_CARD_SCHEDULE } from '../../../shared/utils/spacedRepetition.js';
 
 const STORAGE_KEYS = {
   THEME: 'interview_hub_theme',
@@ -13,11 +14,20 @@ const STORAGE_KEYS = {
   CODING_PROGRESS: 'interview_hub_coding_progress',
   SQL_PROGRESS: 'interview_hub_sql_progress',
   FLASHCARD_PROGRESS: 'interview_hub_flashcard_progress',
+  FLASHCARD_SRS: 'interview_hub_flashcard_srs',
+  FLASHCARD_LOGS: 'interview_hub_flashcard_logs',
+  PENDING_FLASHCARD_REVIEWS: 'interview_hub_pending_flashcard_reviews',
+  ACTIVE_FLASHCARD_SESSION: 'interview_hub_active_flashcard_session',
   MOCK_PROGRESS: 'interview_hub_mock_progress',
+  DAILY_STUDY_PLAN: 'interview_hub_daily_plan',
+  CAREER_TARGET: 'interview_hub_career_target',
   STUDY_STREAK: 'interview_hub_streak',
   DAILY_ACTIVITY: 'interview_hub_daily_activity',
-  COMPANY_PREP: 'interview_hub_company_prep'
+  COMPANY_PREP: 'interview_hub_company_prep',
+  PENDING_QUIZ_SUBMISSIONS: 'interview_hub_pending_quiz_submissions'
 };
+
+const ACTIVE_ASSESSMENT_SESSION_KEY = 'interview_hub_active_assessment';
 
 // Safe JSON parse helper
 const getFromStorage = (key, fallback) => {
@@ -87,12 +97,12 @@ export const getBookmarks = () => {
   return getFromStorage(STORAGE_KEYS.BOOKMARKS, []);
 };
 
-export const setBookmark = (topicId, bookmarked = true) => {
+export const setBookmark = (topicId, bookmarked = true, type = 'lesson') => {
   const current = getBookmarks();
   let updated;
   if (bookmarked) {
     updated = current.includes(topicId) ? current : [...current, topicId];
-    progressApi.addBookmark(topicId, 'lesson').catch(() => {});
+    progressApi.addBookmark(topicId, type).catch(() => {});
   } else {
     updated = current.filter(id => id !== topicId);
     progressApi.removeBookmark(topicId).catch(() => {});
@@ -101,10 +111,10 @@ export const setBookmark = (topicId, bookmarked = true) => {
   return updated;
 };
 
-export const toggleBookmark = (topicId) => {
+export const toggleBookmark = (topicId, type = 'lesson') => {
   const current = getBookmarks();
   const exists = current.includes(topicId);
-  return setBookmark(topicId, !exists);
+  return setBookmark(topicId, !exists, type);
 };
 
 // Important Topics
@@ -343,13 +353,13 @@ export const getStreakData = () => {
   };
 };
 
-export const getTodayGoals = () => {
+export const getTodayGoals = (preferences = null) => {
   const today = new Date().toISOString().split('T')[0];
   const daily = getFromStorage(STORAGE_KEYS.DAILY_ACTIVITY, {});
   const todayData = daily[today] || { topics: 0, mcqs: 0, coding: 0, sql: 0, actions: 0 };
   
-  const targetTopics = 5;
-  const targetQuestions = 8;
+  const targetTopics = Number(preferences?.dailyGoalTopics) || 5;
+  const targetQuestions = Number(preferences?.dailyGoalQuestions) || 8;
   const targetMCQs = 10;
   
   return {
@@ -393,6 +403,87 @@ export const saveMCQAttempt = (questionId, selectedOption, isCorrect) => {
   return progress;
 };
 
+/**
+ * Batch-records MCQ assessment selections into localStorage without double-counting
+ * previously attempted questions and triggers a single storage update event.
+ */
+export const recordAssessmentLocalProgress = (reviewItems = []) => {
+  const progress = getMCQProgress();
+  let newlyAnswered = 0;
+
+  for (const item of reviewItems) {
+    if (item.isUnanswered || item.selectedOriginalIndex === null) continue;
+    const previouslyAnswered = !!progress.attempted[item.questionId];
+
+    progress.attempted[item.questionId] = {
+      selected: item.selectedOriginalIndex,
+      isCorrect: Boolean(item.isCorrect),
+      timestamp: Date.now(),
+    };
+
+    if (!previouslyAnswered) {
+      if (item.isCorrect) progress.correctCount += 1;
+      else progress.incorrectCount += 1;
+      newlyAnswered += 1;
+    }
+  }
+
+  if (newlyAnswered > 0) {
+    recordActivity('mcq_solved');
+  }
+  setToStorage(STORAGE_KEYS.MCQ_PROGRESS, progress);
+  return progress;
+};
+
+// Active Assessment Session Recovery (tab-scoped via sessionStorage)
+export const getActiveAssessmentSession = () => {
+  try {
+    const raw = sessionStorage.getItem(ACTIVE_ASSESSMENT_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveActiveAssessmentSession = (state) => {
+  try {
+    sessionStorage.setItem(ACTIVE_ASSESSMENT_SESSION_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.warn('Unable to persist active assessment session:', e);
+  }
+};
+
+export const clearActiveAssessmentSession = () => {
+  try {
+    sessionStorage.removeItem(ACTIVE_ASSESSMENT_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+};
+
+// Offline Pending Quiz Submissions Queue (idempotent recovery via submissionId)
+export const getPendingQuizSubmissions = () => {
+  return getFromStorage(STORAGE_KEYS.PENDING_QUIZ_SUBMISSIONS, []);
+};
+
+export const enqueuePendingQuizSubmission = (payload) => {
+  if (!payload?.submissionId) return [];
+  const current = getPendingQuizSubmissions();
+  if (current.some((item) => item.submissionId === payload.submissionId)) {
+    return current;
+  }
+  const updated = [...current, payload];
+  setToStorage(STORAGE_KEYS.PENDING_QUIZ_SUBMISSIONS, updated);
+  return updated;
+};
+
+export const removePendingQuizSubmission = (submissionId) => {
+  const current = getPendingQuizSubmissions();
+  const updated = current.filter((item) => item.submissionId !== submissionId);
+  setToStorage(STORAGE_KEYS.PENDING_QUIZ_SUBMISSIONS, updated);
+  return updated;
+};
+
 // Coding Practice Progress
 export const getCodingProgress = () => {
   return getFromStorage(STORAGE_KEYS.CODING_PROGRESS, {
@@ -407,7 +498,7 @@ export const setCodingStatus = (problemId, status, note = null) => {
   if (status === 'solved') {
     if (!progress.solved.includes(problemId)) {
       progress.solved.push(problemId);
-      recordActivity('coding_solved');
+      recordActivity('coding_solved', problemId);
     }
     progress.forReview = progress.forReview.filter(id => id !== problemId);
   } else if (status === 'review') {
@@ -424,6 +515,7 @@ export const setCodingStatus = (problemId, status, note = null) => {
   }
 
   setToStorage(STORAGE_KEYS.CODING_PROGRESS, progress);
+  progressApi.updateCodingStatus(problemId, status, note).catch(() => {});
   return progress;
 };
 
@@ -439,12 +531,13 @@ export const setSQLSolved = (problemId, query = '') => {
   const progress = getSQLProgress();
   if (!progress.solved.includes(problemId)) {
     progress.solved.push(problemId);
-    recordActivity('sql_solved');
+    recordActivity('sql_solved', problemId);
   }
   if (query) {
     progress.savedQueries[problemId] = query;
   }
   setToStorage(STORAGE_KEYS.SQL_PROGRESS, progress);
+  progressApi.markSqlSolved(problemId, query).catch(() => {});
   return progress;
 };
 
@@ -470,6 +563,195 @@ export const setFlashcardStatus = (cardId, status) => {
   return progress;
 };
 
+// Spaced-Repetition Flashcards & Offline Sync Helpers
+export const generateFlashcardEventId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `fcev_${crypto.randomUUID()}`;
+  }
+  return `fcev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+};
+
+export const getFlashcardSrsMap = () => {
+  return getFromStorage(STORAGE_KEYS.FLASHCARD_SRS, {});
+};
+
+export const getFlashcardLocalLogs = () => {
+  return getFromStorage(STORAGE_KEYS.FLASHCARD_LOGS, []);
+};
+
+export const getPendingFlashcardReviews = () => {
+  return getFromStorage(STORAGE_KEYS.PENDING_FLASHCARD_REVIEWS, []);
+};
+
+export const enqueuePendingFlashcardReview = (event) => {
+  if (!event?.clientEventId || !event?.flashcardId) return [];
+  const current = getPendingFlashcardReviews();
+  if (current.some((e) => e.clientEventId === event.clientEventId)) {
+    return current;
+  }
+  const updated = [...current, event];
+  setToStorage(STORAGE_KEYS.PENDING_FLASHCARD_REVIEWS, updated);
+  return updated;
+};
+
+export const removePendingFlashcardReviews = (eventIds = []) => {
+  const removeSet = new Set(eventIds);
+  const current = getPendingFlashcardReviews();
+  const updated = current.filter((e) => !removeSet.has(e.clientEventId));
+  setToStorage(STORAGE_KEYS.PENDING_FLASHCARD_REVIEWS, updated);
+  return updated;
+};
+
+/**
+ * Records a spaced-repetition card review locally (computing SM-2 if offline/guest or
+ * storing authoritative serverReview when online). Keeps legacy known/needsRevision & streak synced.
+ */
+export const recordLocalFlashcardReview = (
+  card,
+  rating,
+  {
+    queueForCloud = true,
+    serverReview = null,
+    clientEventId = null,
+    reviewedAt = new Date().toISOString(),
+  } = {}
+) => {
+  const cardId = typeof card === 'string' ? card : card?.id;
+  if (!cardId) return null;
+
+  const srsMap = getFlashcardSrsMap();
+  const prevState = srsMap[cardId] || DEFAULT_CARD_SCHEDULE;
+  const computed = serverReview || calculateNextReview(prevState, rating, reviewedAt);
+  const syncStatus = serverReview ? 'verified' : queueForCloud ? 'pending' : 'local';
+  const evId = clientEventId || generateFlashcardEventId();
+
+  srsMap[cardId] = {
+    easeFactor: computed.easeFactor,
+    intervalDays: computed.intervalDays,
+    repetitionCount: computed.repetitionCount,
+    lapseCount: computed.lapseCount || 0,
+    reviewCount: computed.reviewCount,
+    nextReviewAt: computed.nextReviewAt,
+    lastReviewedAt: computed.lastReviewedAt,
+    lastRating: computed.lastRating || rating,
+    status: computed.status,
+    syncStatus,
+    lastEventId: evId,
+  };
+  setToStorage(STORAGE_KEYS.FLASHCARD_SRS, srsMap);
+
+  const logs = getFlashcardLocalLogs();
+  const newLog = {
+    id: evId,
+    flashcardId: cardId,
+    subject: card?.subject || 'General',
+    relatedTopicId: card?.relatedTopicId || null,
+    rating,
+    previousIntervalDays: prevState?.intervalDays || 0,
+    newIntervalDays: computed.intervalDays,
+    previousEaseFactor: prevState?.easeFactor || 2.5,
+    newEaseFactor: computed.easeFactor,
+    nextReviewAt: computed.nextReviewAt,
+    reviewedAt: computed.lastReviewedAt || reviewedAt,
+    syncStatus,
+  };
+  setToStorage(STORAGE_KEYS.FLASHCARD_LOGS, [newLog, ...logs].slice(0, 300));
+
+  // Keep legacy known / needsRevision buckets aligned
+  const legacy = getFlashcardProgress();
+  legacy.known = (legacy.known || []).filter((id) => id !== cardId);
+  legacy.needsRevision = (legacy.needsRevision || []).filter((id) => id !== cardId);
+  if (rating === 'again' || (rating === 'hard' && computed.repetitionCount < 2)) {
+    legacy.needsRevision.push(cardId);
+  } else {
+    legacy.known.push(cardId);
+  }
+  setToStorage(STORAGE_KEYS.FLASHCARD_PROGRESS, legacy);
+
+  // Track daily flashcard count & study streak (cloud call skipped if offline/server already recorded)
+  recordActivity('flashcard_reviewed', serverReview ? null : cardId, { rating });
+
+  if (!serverReview && queueForCloud) {
+    enqueuePendingFlashcardReview({
+      clientEventId: evId,
+      flashcardId: cardId,
+      rating,
+      reviewedAt: computed.lastReviewedAt || reviewedAt,
+    });
+  }
+
+  return srsMap[cardId];
+};
+
+/**
+ * Merges authoritative server SM-2 schedules into localStorage while preserving
+ * any not-yet-synced offline pending cards.
+ */
+export const applyServerFlashcardSchedules = (serverSchedules = {}) => {
+  if (!serverSchedules || typeof serverSchedules !== 'object') return getFlashcardSrsMap();
+  const currentSrs = getFlashcardSrsMap();
+  const pendingCardIds = new Set(getPendingFlashcardReviews().map((e) => e.flashcardId));
+  const merged = { ...currentSrs };
+
+  for (const [cardId, srv] of Object.entries(serverSchedules)) {
+    if (!srv) continue;
+    if (pendingCardIds.has(cardId) && currentSrs[cardId]?.syncStatus === 'pending') {
+      continue;
+    }
+    merged[cardId] = {
+      easeFactor: srv.easeFactor,
+      intervalDays: srv.intervalDays,
+      repetitionCount: srv.repetitionCount,
+      lapseCount: srv.lapseCount || 0,
+      reviewCount: srv.reviewCount,
+      nextReviewAt: srv.nextReviewAt,
+      lastReviewedAt: srv.lastReviewedAt,
+      lastRating: srv.lastRating,
+      status: srv.status,
+      syncStatus: 'verified',
+    };
+  }
+
+  setToStorage(STORAGE_KEYS.FLASHCARD_SRS, merged);
+
+  // Sync legacy known/needsRevision summary
+  const legacy = getFlashcardProgress();
+  const knownSet = new Set(legacy.known || []);
+  const revSet = new Set(legacy.needsRevision || []);
+  for (const [cardId, st] of Object.entries(merged)) {
+    if (st.lastRating === 'again' || (st.lastRating === 'hard' && Number(st.repetitionCount) < 2)) {
+      knownSet.delete(cardId);
+      revSet.add(cardId);
+    } else if (Number(st.reviewCount) > 0) {
+      revSet.delete(cardId);
+      knownSet.add(cardId);
+    }
+  }
+  setToStorage(STORAGE_KEYS.FLASHCARD_PROGRESS, {
+    known: Array.from(knownSet),
+    needsRevision: Array.from(revSet),
+  });
+
+  return merged;
+};
+
+export const getActiveFlashcardSession = () => {
+  return getFromStorage(STORAGE_KEYS.ACTIVE_FLASHCARD_SESSION, null);
+};
+
+export const saveActiveFlashcardSession = (sessionState) => {
+  setToStorage(STORAGE_KEYS.ACTIVE_FLASHCARD_SESSION, sessionState);
+};
+
+export const clearActiveFlashcardSession = () => {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_FLASHCARD_SESSION);
+    window.dispatchEvent(new Event('interview_storage_updated'));
+  } catch {
+    // ignore
+  }
+};
+
 // Mock Interview Progress
 export const getMockInterviewProgress = () => {
   return getFromStorage(STORAGE_KEYS.MOCK_PROGRESS, {
@@ -478,18 +760,46 @@ export const getMockInterviewProgress = () => {
   });
 };
 
-export const saveMockResult = (sessionId, scores) => {
+export const saveMockResult = (sessionId, scores, category = 'all') => {
   const progress = getMockInterviewProgress();
-  progress.completedSessions += 1;
-  progress.answers[sessionId] = { scores, timestamp: Date.now() };
+  progress.completedSessions = (progress.completedSessions || 0) + 1;
+  progress.answers = progress.answers || {};
+  progress.answers[sessionId] = { scores, category, timestamp: Date.now() };
+  const allAvgs = Object.values(progress.answers).map((a) => {
+    const arr = Array.isArray(a?.scores) ? a.scores.map(Number).filter(Number.isFinite) : [];
+    return arr.length > 0 ? arr.reduce((x, y) => x + y, 0) / arr.length : 0;
+  });
+  progress.averageScore =
+    allAvgs.length > 0
+      ? Math.round((allAvgs.reduce((x, y) => x + y, 0) / allAvgs.length) * 10) / 10
+      : 0;
   setToStorage(STORAGE_KEYS.MOCK_PROGRESS, progress);
-  recordActivity('mock_interview');
+  recordActivity('mock_interview', sessionId, { category, averageScore: progress.averageScore });
+  progressApi.saveMockResult({ sessionId, category, scores }).catch(() => {});
   return progress;
+};
+
+// Local Offline Daily Study Plan & Career Target Helpers
+export const getLocalDailyPlan = () => {
+  return getFromStorage(STORAGE_KEYS.DAILY_STUDY_PLAN, null);
+};
+
+export const saveLocalDailyPlan = (plan) => {
+  setToStorage(STORAGE_KEYS.DAILY_STUDY_PLAN, plan);
+};
+
+export const getLocalCareerTarget = () => {
+  return getFromStorage(STORAGE_KEYS.CAREER_TARGET, { roleId: 'swe', companyId: null });
+};
+
+export const saveLocalCareerTarget = (target) => {
+  setToStorage(STORAGE_KEYS.CAREER_TARGET, target);
 };
 
 // Settings Actions
 export const clearBookmarks = () => {
   setToStorage(STORAGE_KEYS.BOOKMARKS, []);
+  progressApi.clearBookmarks().catch(() => {});
 };
 
 export const clearNotes = () => {
@@ -502,8 +812,138 @@ export const resetProgress = () => {
   setToStorage(STORAGE_KEYS.CODING_PROGRESS, { solved: [], forReview: [], notes: {} });
   setToStorage(STORAGE_KEYS.SQL_PROGRESS, { solved: [], savedQueries: {} });
   setToStorage(STORAGE_KEYS.FLASHCARD_PROGRESS, { known: [], needsRevision: [] });
+  setToStorage(STORAGE_KEYS.FLASHCARD_SRS, {});
+  setToStorage(STORAGE_KEYS.FLASHCARD_LOGS, []);
+  setToStorage(STORAGE_KEYS.PENDING_FLASHCARD_REVIEWS, []);
+  clearActiveFlashcardSession();
   setToStorage(STORAGE_KEYS.MOCK_PROGRESS, { completedSessions: 0, answers: {} });
   setToStorage(STORAGE_KEYS.COMPANY_PREP, {});
+  progressApi.resetProgress().catch(() => {});
+};
+
+/**
+ * Hydrate local browser storage from authenticated cloud MongoDB progress.
+ * Merges cloud and local records without losing local progress.
+ */
+export const hydrateLocalFromCloud = (cloudProgress) => {
+  if (!cloudProgress || typeof cloudProgress !== 'object') return;
+
+  try {
+    if (Array.isArray(cloudProgress.completedLessonIds)) {
+      const mergedCompleted = Array.from(
+        new Set([...getCompletedTopics(), ...cloudProgress.completedLessonIds])
+      );
+      localStorage.setItem(STORAGE_KEYS.COMPLETED_TOPICS, JSON.stringify(mergedCompleted));
+    }
+
+    const cloudBookmarks = [
+      ...(Array.isArray(cloudProgress.bookmarkedLessonIds) ? cloudProgress.bookmarkedLessonIds : []),
+      ...(Array.isArray(cloudProgress.bookmarkedQuestionIds) ? cloudProgress.bookmarkedQuestionIds : []),
+    ];
+    if (cloudBookmarks.length > 0) {
+      const mergedBookmarks = Array.from(new Set([...getBookmarks(), ...cloudBookmarks]));
+      localStorage.setItem(STORAGE_KEYS.BOOKMARKS, JSON.stringify(mergedBookmarks));
+    }
+
+    if (cloudProgress.flashcardProgress) {
+      const localFc = getFlashcardProgress();
+      const mergedKnown = Array.from(
+        new Set([...(localFc.known || []), ...(cloudProgress.flashcardProgress.known || [])])
+      );
+      const mergedRevision = Array.from(
+        new Set([
+          ...(localFc.needsRevision || []),
+          ...(cloudProgress.flashcardProgress.needsRevision || []),
+        ])
+      ).filter((id) => !mergedKnown.includes(id));
+
+      localStorage.setItem(
+        STORAGE_KEYS.FLASHCARD_PROGRESS,
+        JSON.stringify({ known: mergedKnown, needsRevision: mergedRevision })
+      );
+    }
+
+    if (cloudProgress.codingProgress) {
+      const localCoding = getCodingProgress();
+      const mergedSolved = Array.from(
+        new Set([...(localCoding.solved || []), ...(cloudProgress.codingProgress.solved || [])])
+      );
+      const mergedReview = Array.from(
+        new Set([...(localCoding.forReview || []), ...(cloudProgress.codingProgress.forReview || [])])
+      ).filter((id) => !mergedSolved.includes(id));
+      const mergedNotes = {
+        ...(cloudProgress.codingProgress.notes || {}),
+        ...(localCoding.notes || {}),
+      };
+      localStorage.setItem(
+        STORAGE_KEYS.CODING_PROGRESS,
+        JSON.stringify({ solved: mergedSolved, forReview: mergedReview, notes: mergedNotes })
+      );
+    }
+
+    if (cloudProgress.sqlProgress) {
+      const localSql = getSQLProgress();
+      const mergedSqlSolved = Array.from(
+        new Set([...(localSql.solved || []), ...(cloudProgress.sqlProgress.solved || [])])
+      );
+      const mergedQueries = {
+        ...(cloudProgress.sqlProgress.savedQueries || {}),
+        ...(localSql.savedQueries || {}),
+      };
+      localStorage.setItem(
+        STORAGE_KEYS.SQL_PROGRESS,
+        JSON.stringify({ solved: mergedSqlSolved, savedQueries: mergedQueries })
+      );
+    }
+
+    if (cloudProgress.preferences?.theme) {
+      localStorage.setItem(STORAGE_KEYS.THEME, cloudProgress.preferences.theme);
+      document.documentElement.setAttribute('data-theme', cloudProgress.preferences.theme);
+    }
+
+    if (cloudProgress.mockProgress && Number(cloudProgress.mockProgress.completedSessions) > 0) {
+      const localMock = getMockInterviewProgress();
+      const cloudSessions = Array.isArray(cloudProgress.mockProgress.sessions)
+        ? cloudProgress.mockProgress.sessions
+        : [];
+      const mergedAnswers = { ...(localMock.answers || {}) };
+      for (const s of cloudSessions) {
+        if (s?.sessionId && !mergedAnswers[s.sessionId]) {
+          mergedAnswers[s.sessionId] = {
+            scores: [Number(s.averageScore) || 5],
+            category: s.category || 'all',
+            timestamp: s.completedAt ? new Date(s.completedAt).getTime() : Date.now(),
+          };
+        }
+      }
+      localStorage.setItem(
+        STORAGE_KEYS.MOCK_PROGRESS,
+        JSON.stringify({
+          completedSessions: Math.max(
+            Number(localMock.completedSessions) || 0,
+            Number(cloudProgress.mockProgress.completedSessions) || 0
+          ),
+          averageScore:
+            Number(cloudProgress.mockProgress.averageScore) || Number(localMock.averageScore) || 0,
+          answers: mergedAnswers,
+        })
+      );
+    }
+
+    if (cloudProgress.learningProfile?.targetRoleId) {
+      localStorage.setItem(
+        STORAGE_KEYS.CAREER_TARGET,
+        JSON.stringify({
+          roleId: cloudProgress.learningProfile.targetRoleId,
+          companyId: cloudProgress.learningProfile.targetCompanyId || null,
+        })
+      );
+    }
+
+    window.dispatchEvent(new Event('interview_storage_updated'));
+  } catch (err) {
+    console.warn('[Storage] Failed to hydrate local state from cloud:', err);
+  }
 };
 
 // Company Preparation Tracking

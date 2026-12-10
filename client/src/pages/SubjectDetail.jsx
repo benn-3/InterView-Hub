@@ -13,9 +13,11 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
-  Award
+  Award,
+  Play
 } from 'lucide-react';
 import { getSubjectContent } from '../contentRegistry';
+import { quizApi } from '../services/api';
 import { useProgress } from '../hooks/useProgress';
 import {
   getCompletedTopics,
@@ -33,6 +35,7 @@ import TopicCard from '../components/common/TopicCard';
 import ProgressBar from '../components/common/ProgressBar';
 import EmptyState from '../components/common/EmptyState';
 import MCQCard from '../components/practice/MCQCard';
+import QuizAssessmentRunner from '../components/practice/QuizAssessmentRunner';
 import Flashcard from '../components/practice/Flashcard';
 import DifficultyBadge from '../components/common/DifficultyBadge';
 import CodingProblemCard from '../components/practice/CodingProblemCard';
@@ -47,6 +50,7 @@ export default function SubjectDetail() {
   const [filterDifficulty, setFilterDifficulty] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [expandedQuestionId, setExpandedQuestionId] = useState(null);
+  const [subjectQuizActive, setSubjectQuizActive] = useState(false);
 
   const subjectContent = useMemo(() => getSubjectContent(subjectSlug), [subjectSlug]);
   const progress = useProgress();
@@ -86,11 +90,19 @@ export default function SubjectDetail() {
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
+    setSubjectQuizActive(false);
     setSearchParams({ tab });
   };
 
   const handleMCQAttempt = (questionId, optionIdx, isCorrect) => {
     saveMCQAttempt(questionId, optionIdx, isCorrect);
+    quizApi.saveAttempt({
+      quizId: `mcq_${questionId}`,
+      subject: subjectContent.shortTitle,
+      mode: 'practice',
+      totalQuestions: 1,
+      answers: [{ questionId, selectedOption: optionIdx }]
+    }).catch(() => {});
     progress.refresh();
   };
 
@@ -518,15 +530,54 @@ export default function SubjectDetail() {
               title="No MCQs for this subject yet"
               description={`MCQs for ${subjectContent.title} will be available shortly.`}
             />
+          ) : subjectQuizActive ? (
+            <QuizAssessmentRunner
+              initialSubject={subjectContent.slug}
+              onAssessmentComplete={() => progress.refresh()}
+              onExit={() => setSubjectQuizActive(false)}
+            />
           ) : (
-            subjectContent.mcqs.map((mcq, idx) => (
-              <MCQCard
-                key={mcq.id || idx}
-                question={mcq}
-                savedAttempt={mcqProgress.attempted[mcq.id]}
-                onAttempt={handleMCQAttempt}
-              />
-            ))
+            <>
+              <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '1rem' }}>
+                    {subjectContent.shortTitle} Quiz Mode
+                  </div>
+                  <div style={{ fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
+                    Test yourself on {subjectContent.mcqs.length} {subjectContent.shortTitle} MCQs with timer, randomization, and server-verified scoring
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubjectQuizActive(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.6rem 1.15rem',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--accent-primary)',
+                    color: '#ffffff',
+                    border: 'none',
+                    fontWeight: 700,
+                    fontSize: '0.875rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Play size={15} fill="currentColor" />
+                  <span>Start Subject Quiz</span>
+                </button>
+              </div>
+
+              {subjectContent.mcqs.map((mcq, idx) => (
+                <MCQCard
+                  key={mcq.id || idx}
+                  question={mcq}
+                  savedAttempt={mcqProgress.attempted[mcq.id]}
+                  onAttempt={handleMCQAttempt}
+                />
+              ))}
+            </>
           )}
         </div>
       )}
@@ -541,16 +592,47 @@ export default function SubjectDetail() {
               description={`Flashcards for ${subjectContent.title} will be available shortly.`}
             />
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.5rem' }}>
-              {subjectContent.flashcards.map((card, idx) => (
-                <Flashcard
-                  key={card.id || idx}
-                  card={card}
-                  isKnown={(flashcardProgress.known || []).includes(card.id)}
-                  needsRevision={(flashcardProgress.needsRevision || []).includes(card.id)}
-                  onStatusChange={(status) => handleFlashcardStatus(card.id, status)}
-                />
-              ))}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '1rem' }}>
+                    {subjectContent.shortTitle} Spaced-Repetition Deck ({subjectContent.flashcards.length} Cards)
+                  </div>
+                  <div style={{ fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
+                    Practice active recall with SM-2 scheduling or quickly mark familiar cards below
+                  </div>
+                </div>
+                <Link
+                  to={`/flashcards?mode=review&subject=${encodeURIComponent(subjectContent.slug)}`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    padding: '0.6rem 1.15rem',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--accent-primary)',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.875rem',
+                    textDecoration: 'none'
+                  }}
+                >
+                  <Play size={15} fill="currentColor" />
+                  <span>Start {subjectContent.shortTitle} Spaced Review</span>
+                </Link>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.5rem' }}>
+                {subjectContent.flashcards.map((card, idx) => (
+                  <Flashcard
+                    key={card.id || idx}
+                    card={card}
+                    isKnown={(flashcardProgress.known || []).includes(card.id)}
+                    needsRevision={(flashcardProgress.needsRevision || []).includes(card.id)}
+                    onStatusChange={handleFlashcardStatus}
+                  />
+                ))}
+              </div>
             </div>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { dataService } from '../services/dataService.js';
+import { getSessionCookieName, getSessionCookieOptions } from '../utils/cookieConfig.js';
 
 /**
  * Middleware ensuring the request has an active, authenticated session.
@@ -18,15 +19,10 @@ export async function requireAuth(req, res, next) {
 
     if (!user) {
       // Session exists but user was deleted
-      const cookieName = process.env.SESSION_COOKIE_NAME || 'interview_hub_sid';
-      const isDeployed = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER) || Boolean(process.env.VERCEL);
+      const cookieName = getSessionCookieName();
+      const cookieOptions = getSessionCookieOptions();
       req.session.destroy(() => {});
-      res.clearCookie(cookieName, {
-        path: '/',
-        httpOnly: true,
-        secure: isDeployed,
-        sameSite: isDeployed ? 'none' : 'lax',
-      });
+      res.clearCookie(cookieName, cookieOptions);
       return res.status(401).json({
         success: false,
         error: 'User account no longer exists. Session invalidated.',

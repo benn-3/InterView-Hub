@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { allTopics } from '../utils/markdownLoader';
+import { matchesSubject } from '../contentRegistry';
 import { getSearchSnippet } from '../utils/helpers';
 
 /**
@@ -15,8 +16,12 @@ export function useSearch(initialQuery = '') {
     
     return allTopics
       .filter(topic => {
-        // Subject filter
-        if (selectedSubject !== 'all' && topic.subject.toLowerCase() !== selectedSubject.toLowerCase()) {
+        // Subject filter (matches canonical slug, shortTitle, or alias)
+        if (
+          selectedSubject !== 'all' &&
+          !matchesSubject(topic.subjectId || topic.subject, selectedSubject) &&
+          topic.subject.toLowerCase() !== selectedSubject.toLowerCase()
+        ) {
           return false;
         }
         // Difficulty filter

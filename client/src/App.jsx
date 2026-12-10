@@ -22,6 +22,7 @@ import SettingsPage from './pages/Settings';
 import QuestionsPage from './pages/Questions';
 import Companies from './pages/Companies';
 import CompanyDetail from './pages/CompanyDetail';
+import LearningHub from './pages/LearningHub';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 
@@ -58,6 +59,7 @@ export default function App() {
               <Route path="/mock-interview" element={<MockInterview />} />
               <Route path="/revision" element={<RevisionMode />} />
               <Route path="/progress" element={<ProgressPage />} />
+              <Route path="/learning" element={<LearningHub />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
           </Route>

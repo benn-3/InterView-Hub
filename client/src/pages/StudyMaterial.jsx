@@ -15,7 +15,8 @@ import {
   BookOpen,
   HelpCircle,
   Brain,
-  Layers
+  Layers,
+  Clock
 } from 'lucide-react';
 import { getTopicById, getNextPreviousTopic, allMarkdownTopics, toSlug, getSubjectContent } from '../contentRegistry';
 import {
@@ -237,6 +238,22 @@ export default function StudyMaterial() {
               <span className={`badge ${isCompleted ? 'badge-easy' : 'badge-primary'}`}>
                 {isCompleted ? 'STATUS: COMPLETED' : 'STATUS: IN PROGRESS'}
               </span>
+              {topic.estimatedMinutes && (
+                <span
+                  className="badge"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.3rem',
+                    background: 'var(--bg-tertiary)',
+                    color: 'var(--text-secondary)',
+                    border: '1px solid var(--border-color)'
+                  }}
+                >
+                  <Clock size={12} />
+                  <span>{topic.estimatedMinutes} min read</span>
+                </span>
+              )}
             </div>
 
             {/* Action Buttons: [Mark Complete], [Bookmark], [Important], [Difficult] */}

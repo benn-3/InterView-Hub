@@ -251,44 +251,56 @@ export const CURRICULUM_SUBJECTS = [
   }
 ];
 
-// Helper to match subject aliases
+// Canonical subject alias table (exact slug lookup — prevents cross-subject substring bleed)
+const CANONICAL_SUBJECT_ALIASES = {
+  oop: ['oop', 'oops', 'object-oriented-programming', 'java-oop', 'programming', 'java'],
+  dsa: ['dsa', 'data-structures', 'algorithms', 'data-structures-algorithms'],
+  dbms: ['dbms', 'database-management-systems', 'database'],
+  sql: ['sql', 'rdbms', 'postgresql', 'mysql', 'sql-relational-databases'],
+  os: ['os', 'operating-systems', 'operating-system'],
+  networks: ['networks', 'computer-networks', 'cn', 'networking'],
+  webdev: ['webdev', 'web-development', 'web-development-apis', 'web-dev', 'web', 'frontend', 'backend', 'api'],
+  linux: ['linux', 'shell', 'bash', 'unix', 'linux-shell-scripting'],
+  aws: ['aws', 'cloud', 'amazon-web-services', 'aws-cloud-computing'],
+  devops: ['devops', 'cicd', 'ci-cd', 'devops-cicd-pipelines'],
+  docker: ['docker', 'containers', 'containerization', 'docker-containerization'],
+  kubernetes: ['kubernetes', 'k8s', 'orchestration', 'kubernetes-orchestration'],
+  terraform: ['terraform', 'iac', 'infrastructure-as-code', 'terraform-infrastructure-as-code'],
+  devsecops: ['devsecops', 'monitoring', 'observability', 'security', 'devsecops-observability'],
+  'system-design': ['system-design', 'systemdesign', 'distributed-systems', 'architecture', 'system-design-distributed-systems'],
+  ai: ['ai', 'artificial-intelligence', 'intelligent-agents'],
+  ml: ['ml', 'machine-learning', 'supervised-learning'],
+  'data-science': ['data-science', 'datascience', 'statistics', 'analytics', 'data-science-analytics'],
+  'data-engineering': ['data-engineering', 'dataengineering', 'big-data', 'spark', 'kafka', 'data-engineering-big-data'],
+  'deep-learning': ['deep-learning', 'deeplearning', 'neural-networks', 'dl', 'deep-learning-neural-networks'],
+  'llms-genai': ['llms-genai', 'llm', 'llms', 'generative-ai', 'genai', 'llms-and-generative-ai'],
+  mlops: ['mlops', 'ai-engineering', 'mlops-and-ai-engineering', 'ml-ops']
+};
+
+const SUBJECT_ALIAS_TO_CANONICAL = Object.entries(CANONICAL_SUBJECT_ALIASES).reduce(
+  (acc, [canonicalId, aliases]) => {
+    acc[canonicalId] = canonicalId;
+    for (const alias of aliases) {
+      acc[alias] = canonicalId;
+    }
+    return acc;
+  },
+  {}
+);
+
+/**
+ * Resolves any subject name, folder name, or alias to its canonical subject ID.
+ */
+export const resolveCanonicalSubjectId = (subjectOrAlias) => {
+  if (!subjectOrAlias) return '';
+  const slug = toSlug(subjectOrAlias);
+  return SUBJECT_ALIAS_TO_CANONICAL[slug] || slug;
+};
+
+// Helper to match subject aliases strictly by canonical subject ID
 export const matchesSubject = (itemSubject, targetSubjectId) => {
   if (!itemSubject || !targetSubjectId) return false;
-  const s1 = toSlug(itemSubject);
-  const s2 = toSlug(targetSubjectId);
-  if (s1 === s2) return true;
-
-  const aliases = {
-    oop: ['oop', 'oops', 'object-oriented-programming', 'java-oop', 'programming', 'java'],
-    programming: ['programming', 'oop', 'oops', 'object-oriented-programming', 'java-oop', 'java'],
-    dsa: ['dsa', 'data-structures', 'algorithms', 'data-structures-algorithms'],
-    dbms: ['dbms', 'database-management-systems', 'database'],
-    sql: ['sql', 'rdbms', 'postgresql', 'mysql'],
-    os: ['os', 'operating-systems', 'operating-system'],
-    'operating-systems': ['operating-systems', 'os', 'operating-system'],
-    networks: ['networks', 'computer-networks', 'cn', 'networking'],
-    networking: ['networking', 'networks', 'computer-networks', 'cn'],
-    webdev: ['webdev', 'web-development', 'web', 'frontend', 'backend', 'api'],
-    'web-development': ['web-development', 'webdev', 'web', 'frontend', 'backend', 'api'],
-    linux: ['linux', 'shell', 'bash', 'unix'],
-    aws: ['aws', 'cloud', 'amazon-web-services'],
-    devops: ['devops', 'cicd', 'ci-cd'],
-    docker: ['docker', 'containers', 'containerization'],
-    kubernetes: ['kubernetes', 'k8s', 'orchestration'],
-    terraform: ['terraform', 'iac', 'infrastructure-as-code'],
-    devsecops: ['devsecops', 'monitoring', 'observability', 'security'],
-    'system-design': ['system-design', 'systemdesign', 'distributed-systems', 'architecture'],
-    ai: ['ai', 'artificial-intelligence', 'intelligent-agents'],
-    ml: ['ml', 'machine-learning', 'supervised-learning'],
-    'data-science': ['data-science', 'datascience', 'statistics', 'analytics'],
-    'data-engineering': ['data-engineering', 'dataengineering', 'big-data', 'spark', 'kafka'],
-    'deep-learning': ['deep-learning', 'deeplearning', 'neural-networks', 'dl'],
-    'llms-genai': ['llms-genai', 'llm', 'llms', 'generative-ai', 'genai', 'llms-and-generative-ai'],
-    mlops: ['mlops', 'ai-engineering', 'mlops-and-ai-engineering', 'ml-ops']
-  };
-
-  const list = aliases[s2] || [s2];
-  return list.includes(s1) || list.some(alias => s1.includes(alias));
+  return resolveCanonicalSubjectId(itemSubject) === resolveCanonicalSubjectId(targetSubjectId);
 };
 
 /**
@@ -329,6 +341,18 @@ export const loadAllMarkdownTopics = () => {
       // Extract headings for table of contents
       const headings = extractHeadings(content);
 
+      // Compute reading time from explicit frontmatter or ~200 WPM word-count fallback
+      const explicitMinutes = Number.parseInt(metadata.estimatedMinutes, 10);
+      const wordCount = content
+        .replace(/```[\s\S]*?```/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean).length;
+      const estimatedMinutes =
+        Number.isFinite(explicitMinutes) && explicitMinutes > 0
+          ? explicitMinutes
+          : Math.max(3, Math.ceil(wordCount / 200));
+
       topics.push({
         id,
         title,
@@ -341,6 +365,7 @@ export const loadAllMarkdownTopics = () => {
         rawContent,
         difficulty: (metadata.difficulty || 'medium').toLowerCase(),
         importance: (metadata.importance || 'medium').toLowerCase(),
+        estimatedMinutes,
         tags: Array.isArray(metadata.tags)
           ? metadata.tags
           : (metadata.tags ? [metadata.tags] : [subjectId]),

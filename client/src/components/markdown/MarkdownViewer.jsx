@@ -2,16 +2,10 @@ import React from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import CodeBlock from './CodeBlock';
+import { toSlug } from '../../contentRegistry';
 import './MarkdownViewer.css';
 
-// Slug generator for headings
-const textToId = (text) => {
-  return String(text)
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/^-+|-+$/g, '');
-};
+const textToId = toSlug;
 
 const extractText = (children) => {
   if (!children) return '';

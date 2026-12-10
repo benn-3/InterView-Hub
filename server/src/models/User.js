@@ -82,16 +82,64 @@ const userSchema = new mongoose.Schema(
         type: [String],
         default: [],
       },
+      notes: {
+        type: mongoose.Schema.Types.Mixed,
+        default: {},
+      },
     },
     sqlProgress: {
       solved: {
         type: [String],
         default: [],
       },
+      savedQueries: {
+        type: mongoose.Schema.Types.Mixed,
+        default: {},
+      },
     },
     lastVisitedLessonId: {
       type: String,
       default: null,
+    },
+    mockProgress: {
+      completedSessions: {
+        type: Number,
+        default: 0,
+      },
+      averageScore: {
+        type: Number,
+        default: 0,
+      },
+      sessions: {
+        type: [mongoose.Schema.Types.Mixed],
+        default: [],
+      },
+    },
+    learningProfile: {
+      targetRoleId: {
+        type: String,
+        default: 'swe',
+      },
+      targetCompanyId: {
+        type: String,
+        default: null,
+      },
+      weeklyTargetTopics: {
+        type: Number,
+        default: 10,
+      },
+      weeklyTargetQuestions: {
+        type: Number,
+        default: 25,
+      },
+      weeklyTargetFlashcards: {
+        type: Number,
+        default: 40,
+      },
+      lastDiagnosticAt: {
+        type: Date,
+        default: null,
+      },
     },
     // Dynamic streak tracking
     streak: {

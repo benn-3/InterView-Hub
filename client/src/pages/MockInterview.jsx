@@ -26,9 +26,17 @@ export default function MockInterview() {
     } else {
       setIsCompleted(true);
       const sessionId = `session_${Date.now()}`;
-      saveMockResult(sessionId, updatedScores);
+      saveMockResult(sessionId, updatedScores, categoryFilter);
       progress.refresh();
     }
+  };
+
+  const handleFinishEarly = () => {
+    if (scores.length === 0) return;
+    setIsCompleted(true);
+    const sessionId = `session_${Date.now()}`;
+    saveMockResult(sessionId, scores, categoryFilter);
+    progress.refresh();
   };
 
   const handleRestart = () => {
@@ -84,13 +92,35 @@ export default function MockInterview() {
 
       {!isCompleted ? (
         filteredQuestions.length > 0 ? (
-          <MockInterviewCard
-            key={filteredQuestions[currentIdx].id}
-            question={filteredQuestions[currentIdx]}
-            questionNumber={currentIdx + 1}
-            totalQuestions={filteredQuestions.length}
-            onNextQuestion={handleNext}
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {scores.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={handleFinishEarly}
+                  style={{
+                    padding: '0.45rem 0.9rem',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--accent-success-light)',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                    color: 'var(--accent-success)',
+                    fontSize: '0.825rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Finish &amp; Save Session ({scores.length} answered)
+                </button>
+              </div>
+            )}
+            <MockInterviewCard
+              key={filteredQuestions[currentIdx].id}
+              question={filteredQuestions[currentIdx]}
+              questionNumber={currentIdx + 1}
+              totalQuestions={filteredQuestions.length}
+              onNextQuestion={handleNext}
+            />
+          </div>
         ) : (
           <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center' }}>
             No questions available for this category filter.

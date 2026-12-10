@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { CheckCircle2, XCircle, HelpCircle, Tag, RotateCcw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, XCircle, RotateCcw, BookOpen, ArrowRight } from 'lucide-react';
 import DifficultyBadge from '../common/DifficultyBadge';
+import { getTopicById } from '../../contentRegistry';
 
 export default function MCQCard({ question, savedAttempt, onAttempt }) {
   const [selectedIdx, setSelectedIdx] = useState(
@@ -9,6 +11,7 @@ export default function MCQCard({ question, savedAttempt, onAttempt }) {
 
   const hasAnswered = selectedIdx !== null;
   const isCorrect = selectedIdx === question.answer;
+  const relatedTopic = question.relatedTopicId ? getTopicById(question.relatedTopicId) : null;
 
   const handleSelect = (idx) => {
     if (hasAnswered) return;
@@ -166,6 +169,25 @@ export default function MCQCard({ question, savedAttempt, onAttempt }) {
             <strong style={{ color: 'var(--text-primary)' }}>Explanation: </strong>
             {question.explanation}
           </p>
+          {relatedTopic && (
+            <Link
+              to={`/topic/${relatedTopic.id}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                marginTop: '0.65rem',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                color: 'var(--accent-primary)',
+                textDecoration: 'none'
+              }}
+            >
+              <BookOpen size={14} />
+              <span>Review Concept: {relatedTopic.title}</span>
+              <ArrowRight size={13} />
+            </Link>
+          )}
         </div>
       )}
     </div>

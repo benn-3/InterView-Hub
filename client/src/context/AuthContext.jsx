@@ -1,13 +1,19 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { authApi, progressApi, userApi } from '../services/api';
+import { authApi, progressApi, userApi, flashcardApi } from '../services/api';
 import {
   getCompletedTopics,
   getBookmarks,
   getFlashcardProgress,
   getCodingProgress,
   getSQLProgress,
+  getMockInterviewProgress,
   getLastStudiedTopic,
+  hydrateLocalFromCloud,
+  getPendingFlashcardReviews,
+  removePendingFlashcardReviews,
+  applyServerFlashcardSchedules,
 } from '../utils/storage';
+import { allMarkdownTopics } from '../contentRegistry';
 
 export const AuthContext = createContext(null);
 
@@ -16,6 +22,34 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
 
+  const hydrateCloudProgress = useCallback(async () => {
+    try {
+      const res = await progressApi.getProgress();
+      if (res?.success && res.progress) {
+        hydrateLocalFromCloud(res.progress);
+      }
+
+      // Sync any pending offline flashcard reviews first, then hydrate server SM-2 schedules
+      const pendingEvents = getPendingFlashcardReviews();
+      if (pendingEvents.length > 0) {
+        const syncRes = await flashcardApi.syncReviews(pendingEvents);
+        if (syncRes?.success) {
+          removePendingFlashcardReviews(pendingEvents.map((e) => e.clientEventId));
+          if (syncRes.schedules) {
+            applyServerFlashcardSchedules(syncRes.schedules);
+          }
+        }
+      } else {
+        const fcStats = await flashcardApi.getStats().catch(() => null);
+        if (fcStats?.success && fcStats.schedules) {
+          applyServerFlashcardSchedules(fcStats.schedules);
+        }
+      }
+    } catch (err) {
+      console.warn('[Auth] Failed to hydrate cloud progress:', err.message);
+    }
+  }, []);
+
   // Check existing session on application startup
   const checkSession = useCallback(async () => {
     try {
@@ -23,6 +57,7 @@ export function AuthProvider({ children }) {
       const data = await authApi.getMe();
       if (data.authenticated && data.user) {
         setUser(data.user);
+        await hydrateCloudProgress();
       } else {
         setUser(null);
       }
@@ -34,7 +69,7 @@ export function AuthProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hydrateCloudProgress]);
 
   useEffect(() => {
     checkSession();
@@ -59,25 +94,52 @@ export function AuthProvider({ children }) {
       const localFlashcards = getFlashcardProgress();
       const localCoding = getCodingProgress();
       const localSql = getSQLProgress();
+      const localMock = getMockInterviewProgress();
       const lastTopic = getLastStudiedTopic();
 
       const hasLocalData =
         localCompleted.length > 0 ||
         localBookmarks.length > 0 ||
         localFlashcards.known.length > 0 ||
+        localFlashcards.needsRevision.length > 0 ||
         localCoding.solved.length > 0 ||
-        localSql.solved.length > 0;
+        localCoding.forReview.length > 0 ||
+        Object.keys(localCoding.notes || {}).length > 0 ||
+        localSql.solved.length > 0 ||
+        Object.keys(localSql.savedQueries || {}).length > 0 ||
+        Number(localMock.completedSessions || 0) > 0;
 
       if (hasLocalData) {
         console.log('[Auth] Syncing local anonymous progress to cloud MongoDB profile...');
+        const lessonIdsSet = new Set(allMarkdownTopics.map((t) => t.id));
+        const bookmarkedLessonIds = localBookmarks.filter((id) => lessonIdsSet.has(id));
+        const bookmarkedQuestionIds = localBookmarks.filter((id) => !lessonIdsSet.has(id));
+
         await progressApi.syncProgress({
           completedLessonIds: localCompleted,
-          bookmarkedLessonIds: localBookmarks,
+          bookmarkedLessonIds,
+          bookmarkedQuestionIds,
           flashcardProgress: localFlashcards,
           codingSolvedIds: localCoding.solved,
+          codingForReviewIds: localCoding.forReview,
+          codingNotes: localCoding.notes || {},
           sqlSolvedIds: localSql.solved,
+          sqlSavedQueries: localSql.savedQueries || {},
+          mockProgress: localMock,
           lastVisitedLessonId: lastTopic ? lastTopic.id : undefined,
         });
+      }
+
+      // Sync anonymous/offline spaced-repetition events idempotently via clientEventId
+      const pendingFlashcards = getPendingFlashcardReviews();
+      if (pendingFlashcards.length > 0) {
+        const fcSyncRes = await flashcardApi.syncReviews(pendingFlashcards);
+        if (fcSyncRes?.success) {
+          removePendingFlashcardReviews(pendingFlashcards.map((e) => e.clientEventId));
+          if (fcSyncRes.schedules) {
+            applyServerFlashcardSchedules(fcSyncRes.schedules);
+          }
+        }
       }
     } catch (err) {
       console.warn('[Auth] Failed to sync local progress on login:', err.message);
@@ -96,8 +158,9 @@ export function AuthProvider({ children }) {
       if (res.success && res.user) {
         setUser(res.user);
 
-        // Synchronize local data to user's MongoDB profile
+        // Synchronize local data to user's MongoDB profile, then hydrate merged state
         await migrateLocalProgress();
+        await hydrateCloudProgress();
 
         // Refresh UI state
         window.dispatchEvent(new Event('interview_storage_updated'));

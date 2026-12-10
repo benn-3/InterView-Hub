@@ -31,7 +31,7 @@ export default function Dashboard() {
   const subjects = useMemo(() => getAllSubjects(), []);
   const lastTopic = getLastStudiedTopic();
   const recentTopics = getRecentTopics();
-  const todayGoals = getTodayGoals();
+  const todayGoals = getTodayGoals(user?.preferences);
   const completedIds = getCompletedTopics();
 
   // Dynamic greeting based on current local hour
@@ -141,7 +141,7 @@ export default function Dashboard() {
             </h1>
           </div>
           <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)' }}>
-            Complete 15-subject technical interview preparation platform with study notes, Q&A, and practice drills.
+            Complete {subjects.length}-subject technical interview preparation platform with study notes, Q&A, and practice drills.
           </p>
         </div>
 

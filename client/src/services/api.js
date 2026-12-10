@@ -80,6 +80,9 @@ export const progressApi = {
   completeLesson: (lessonId) =>
     request(`/progress/lessons/${encodeURIComponent(lessonId)}/complete`, {
       method: 'POST',
+      body: JSON.stringify({
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
     }),
   uncompleteLesson: (lessonId) =>
     request(`/progress/lessons/${encodeURIComponent(lessonId)}/uncomplete`, {
@@ -94,11 +97,46 @@ export const progressApi = {
     request(`/progress/bookmarks/${encodeURIComponent(contentId)}`, {
       method: 'DELETE',
     }),
+  clearBookmarks: () =>
+    request('/progress/bookmarks', {
+      method: 'DELETE',
+    }),
+  resetProgress: () =>
+    request('/progress', {
+      method: 'DELETE',
+    }),
+  updateCodingStatus: (problemId, status, note = null) =>
+    request(`/progress/coding/${encodeURIComponent(problemId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        status,
+        note,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  markSqlSolved: (problemId, query = '') =>
+    request(`/progress/sql/${encodeURIComponent(problemId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        query,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
   updateFlashcard: (flashcardId, status) =>
     request(`/progress/flashcards/${encodeURIComponent(flashcardId)}`, {
       method: 'PUT',
       body: JSON.stringify({
         status,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  saveMockResult: ({ sessionId, category = 'all', scores = [] }) =>
+    request('/progress/mock', {
+      method: 'POST',
+      body: JSON.stringify({
+        sessionId,
+        category,
+        scores,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }),
     }),
@@ -119,14 +157,141 @@ export const progressApi = {
 
 // Quiz Attempts & History API
 export const quizApi = {
+  startSession: (sessionData) =>
+    request('/quizzes/sessions', {
+      method: 'POST',
+      body: JSON.stringify(sessionData),
+    }),
   saveAttempt: (attemptData) =>
     request('/quizzes/attempts', {
       method: 'POST',
-      body: JSON.stringify(attemptData),
+      body: JSON.stringify({
+        ...attemptData,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
     }),
-  getHistory: (page = 1, subject = 'all') => {
-    const params = new URLSearchParams({ page: String(page) });
+  getHistory: (page = 1, subject = 'all', limit = 10) => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (subject && subject !== 'all') params.append('subject', subject);
     return request(`/quizzes/history?${params.toString()}`);
   },
+  getAttempt: (attemptId) =>
+    request(`/quizzes/attempts/${encodeURIComponent(attemptId)}`),
+  getAnalytics: () => request('/quizzes/analytics'),
+};
+
+// Spaced-Repetition Flashcard & Revision API
+export const flashcardApi = {
+  getDue: ({ subject = 'all', topicId = 'all', mode = 'due', maxNew = 15, limit = 50 } = {}) => {
+    const params = new URLSearchParams({
+      mode,
+      maxNew: String(maxNew),
+      limit: String(limit),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    if (subject && subject !== 'all') params.append('subject', subject);
+    if (topicId && topicId !== 'all') params.append('topicId', topicId);
+    return request(`/flashcards/due?${params.toString()}`);
+  },
+  getStats: () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return request(`/flashcards/stats?timeZone=${encodeURIComponent(tz)}`);
+  },
+  getSubjects: () => request('/flashcards/subjects'),
+  submitReview: ({ flashcardId, rating, clientEventId = null, sessionId = null }) =>
+    request('/flashcards/reviews', {
+      method: 'POST',
+      body: JSON.stringify({
+        flashcardId,
+        rating,
+        clientEventId,
+        sessionId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  syncReviews: (events = []) =>
+    request('/flashcards/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        events,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  getHistory: (page = 1, subject = 'all', limit = 20) => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (subject && subject !== 'all') params.append('subject', subject);
+    return request(`/flashcards/history?${params.toString()}`);
+  },
+  getActiveSession: () => request('/flashcards/sessions/active'),
+  startSession: ({ sessionId, subject = 'all', topicId = 'all', mode = 'due', cardIds = [] }) =>
+    request('/flashcards/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId, subject, topicId, mode, cardIds }),
+    }),
+  updateSession: (sessionId, updates) =>
+    request(`/flashcards/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    }),
+};
+
+// Personalized Learning, Interview Readiness & Study Plan API
+export const learningApi = {
+  getProfile: () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return request(`/learning/profile?timeZone=${encodeURIComponent(tz)}`);
+  },
+  getReadiness: () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return request(`/learning/readiness?timeZone=${encodeURIComponent(tz)}`);
+  },
+  getRecommendations: () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return request(`/learning/recommendations?timeZone=${encodeURIComponent(tz)}`);
+  },
+  getPlan: () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return request(`/learning/plan?timeZone=${encodeURIComponent(tz)}`);
+  },
+  generatePlan: ({ durationMinutes = 60, focusSubject = 'all', preserveCompleted = true }) =>
+    request('/learning/plan', {
+      method: 'POST',
+      body: JSON.stringify({
+        durationMinutes,
+        focusSubject,
+        preserveCompleted,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  updatePlanTask: (taskId, completed, actualMinutes = null) =>
+    request(`/learning/plan/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        completed,
+        actualMinutes,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  getAnalytics: () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return request(`/learning/analytics?timeZone=${encodeURIComponent(tz)}`);
+  },
+  getRolePreparation: (roleId = 'swe', { companyId = null, saveTarget = false } = {}) => {
+    const params = new URLSearchParams({
+      saveTarget: saveTarget ? 'true' : 'false',
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    if (companyId) params.append('companyId', companyId);
+    return request(`/learning/roles/${encodeURIComponent(roleId)}?${params.toString()}`);
+  },
+  startDiagnostic: ({ subjects = [], difficulty = 'all', questionCount = 10, submissionId = null }) =>
+    request('/learning/diagnostic', {
+      method: 'POST',
+      body: JSON.stringify({
+        subjects,
+        difficulty,
+        questionCount,
+        ...(submissionId ? { submissionId } : {}),
+      }),
+    }),
 };

@@ -16,12 +16,14 @@ import {
   ChevronRight,
   MessageSquareCode,
   HelpCircle,
-  Building2
+  Building2,
+  Compass
 } from 'lucide-react';
 import './Sidebar.css';
 
 const navItems = [
   { path: '/dashboard', label: 'Dashboard', icon: Home },
+  { path: '/learning', label: 'Readiness & Plan', icon: Compass },
   { path: '/subjects', label: 'Subjects', icon: BookOpen },
   { path: '/questions', label: 'Questions', icon: HelpCircle },
   { path: '/companies', label: 'Companies', icon: Building2 },

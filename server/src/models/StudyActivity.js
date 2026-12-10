@@ -18,6 +18,7 @@ const studyActivitySchema = new mongoose.Schema(
         'coding_solved',
         'sql_solved',
         'flashcard_reviewed',
+        'mock_interview',
       ],
       index: true,
     },
