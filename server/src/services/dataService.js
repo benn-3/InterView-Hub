@@ -6,6 +6,7 @@ import { FlashcardReview } from '../models/FlashcardReview.js';
 import { FlashcardReviewLog } from '../models/FlashcardReviewLog.js';
 import { FlashcardSession } from '../models/FlashcardSession.js';
 import { StudyPlan } from '../models/StudyPlan.js';
+import { InterviewSession } from '../models/InterviewSession.js';
 import { StudyActivity } from '../models/StudyActivity.js';
 import { isDbConnected } from '../config/database.js';
 import { getMcqAnswerKey } from './mcqBankService.js';
@@ -24,6 +25,7 @@ const memFlashcardReviews = new Map(); // key: `${userId}:${flashcardId}`
 const memFlashcardLogs = [];
 const memFlashcardSessions = new Map(); // key: sessionId
 const memStudyPlans = new Map(); // key: `${userId}:${planDate}`
+const memInterviewSessions = new Map(); // key: sessionId
 const memActivities = [];
 let memSeq = 0;
 
@@ -757,6 +759,102 @@ export const dataService = {
     const uid = userId.toString();
     for (const [k, v] of memStudyPlans.entries()) {
       if (v.userId.toString() === uid) memStudyPlans.delete(k);
+    }
+  },
+
+  // ==================== AI MOCK INTERVIEW SESSIONS ====================
+
+  async createInterviewSession(sessionData) {
+    if (isDbConnected()) {
+      const created = await InterviewSession.create(sessionData);
+      return created.toObject();
+    }
+    const record = {
+      _id: `isess_${Date.now()}_${++memSeq}`,
+      ...sessionData,
+      userId: sessionData.userId.toString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    memInterviewSessions.set(record.sessionId, record);
+    return JSON.parse(JSON.stringify(record));
+  },
+
+  async getInterviewSessionById(userId, sessionId) {
+    if (isDbConnected()) {
+      return await InterviewSession.findOne({ sessionId, userId }).lean();
+    }
+    const record = memInterviewSessions.get(sessionId);
+    if (!record || record.userId.toString() !== userId.toString()) {
+      return null;
+    }
+    return JSON.parse(JSON.stringify(record));
+  },
+
+  async listUserInterviewSessions(userId, { limit = 20, skip = 0, status = null } = {}) {
+    if (isDbConnected()) {
+      const filter = { userId };
+      if (status) filter.status = status;
+      const [sessions, total] = await Promise.all([
+        InterviewSession.find(filter)
+          .sort({ updatedAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        InterviewSession.countDocuments(filter),
+      ]);
+      return { sessions, total };
+    }
+    const uid = userId.toString();
+    const filtered = Array.from(memInterviewSessions.values())
+      .filter((s) => s.userId.toString() === uid && (!status || s.status === status))
+      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+    return {
+      sessions: filtered.slice(skip, skip + limit).map((s) => JSON.parse(JSON.stringify(s))),
+      total: filtered.length,
+    };
+  },
+
+  async getAllUserInterviewSessions(userId) {
+    if (isDbConnected()) {
+      return await InterviewSession.find({ userId }).sort({ updatedAt: -1 }).lean();
+    }
+    const uid = userId.toString();
+    return Array.from(memInterviewSessions.values())
+      .filter((s) => s.userId.toString() === uid)
+      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+      .map((s) => JSON.parse(JSON.stringify(s)));
+  },
+
+  async updateInterviewSession(userId, sessionId, updates) {
+    if (isDbConnected()) {
+      return await InterviewSession.findOneAndUpdate(
+        { sessionId, userId },
+        { $set: updates },
+        { new: true }
+      ).lean();
+    }
+    const existing = memInterviewSessions.get(sessionId);
+    if (!existing || existing.userId.toString() !== userId.toString()) {
+      return null;
+    }
+    const updated = {
+      ...existing,
+      ...updates,
+      updatedAt: new Date(),
+    };
+    memInterviewSessions.set(sessionId, updated);
+    return JSON.parse(JSON.stringify(updated));
+  },
+
+  async resetInterviewSessions(userId) {
+    if (isDbConnected()) {
+      await InterviewSession.deleteMany({ userId });
+      return;
+    }
+    const uid = userId.toString();
+    for (const [k, v] of memInterviewSessions.entries()) {
+      if (v.userId.toString() === uid) memInterviewSessions.delete(k);
     }
   },
 };

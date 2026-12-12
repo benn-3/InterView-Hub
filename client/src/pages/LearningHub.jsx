@@ -118,7 +118,7 @@ export default function LearningHub() {
     setSearchParams(next, { replace: true });
   };
 
-  const buildLocalFallback = useCallback(() => {
+  const buildLocalFallback = useCallback((roleIdOverride = selectedRoleId) => {
     const localMcq = getMCQProgress();
     const localProf = buildLearningProfile({
       completedLessonIds: getCompletedTopics(),
@@ -129,6 +129,7 @@ export default function LearningHub() {
       mockProgress: getMockInterviewProgress(),
       streak: getStreakData(),
       activities: [],
+      targetRoleId: roleIdOverride || 'swe',
       localMcqAttempted: localMcq?.attempted || {}
     });
     const localReadiness = calculateInterviewReadiness(localProf);
@@ -252,6 +253,9 @@ export default function LearningHub() {
         if (res?.success) {
           setRolePrepData(res.rolePreparation);
           setRoleQuestions(res.roleInterviewQuestions || []);
+          if (save) {
+            loadAllLearningData();
+          }
           return;
         }
       } catch {
@@ -519,13 +523,25 @@ export default function LearningHub() {
                   </div>
                 </div>
 
-                <div style={{ textAlign: 'right', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)' }}>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>VERIFIED AREAS AVG</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>
-                    {readiness.evidenceNormalizedScore !== null ? `${readiness.evidenceNormalizedScore}%` : 'N/A'}
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <div style={{ textAlign: 'right', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)' }}>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700 }}>EVIDENCE COVERAGE</div>
+                    <div style={{ fontSize: '1.3rem', fontWeight: 800, color: readiness.coveredWeight >= 75 ? 'var(--accent-success)' : readiness.coveredWeight >= 40 ? 'var(--accent-primary)' : 'var(--accent-warning)' }}>
+                      {readiness.coveredWeight}%
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                      {readiness.readyCategoriesCount}/7 categories • {readiness.confidenceLabel || 'Evaluating'}
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                    Across {readiness.coveredWeight}% evaluated weight
+
+                  <div style={{ textAlign: 'right', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)' }}>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700 }}>VERIFIED AREAS AVG</div>
+                    <div style={{ fontSize: '1.3rem', fontWeight: 800 }}>
+                      {readiness.evidenceNormalizedScore !== null ? `${readiness.evidenceNormalizedScore}%` : 'N/A'}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                      Performance in scored areas
+                    </div>
                   </div>
                 </div>
               </div>
@@ -555,41 +571,62 @@ export default function LearningHub() {
                 </span>
               </div>
 
-              {readiness.categories.map((cat) => (
-                <div key={cat.key} style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', gap: '0.5rem' }}>
-                    <span style={{ fontWeight: 700 }}>
-                      {cat.label} <span style={{ color: 'var(--text-muted)' }}>({cat.weight}%)</span>
-                    </span>
-                    {cat.hasEnoughData ? (
-                      <span style={{ fontWeight: 800, color: 'var(--accent-primary)' }}>
-                        {cat.rawScore}% (+{cat.weightedContribution} pts)
+              {readiness.categories.map((cat) => {
+                const isLowPerf = cat.hasEnoughData && cat.performanceBand === 'low_performance';
+                const badgeColor = !cat.hasEnoughData
+                  ? 'var(--accent-warning)'
+                  : isLowPerf
+                  ? 'var(--accent-danger)'
+                  : cat.rawScore >= 75
+                  ? 'var(--accent-success)'
+                  : 'var(--accent-primary)';
+
+                return (
+                  <div key={cat.key} style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 700 }}>
+                        {cat.label} <span style={{ color: 'var(--text-muted)' }}>({cat.weight}%)</span>
                       </span>
-                    ) : (
-                      <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: 'var(--radius-full)', background: 'var(--accent-warning-light)', color: 'var(--accent-warning)' }}>
-                        Not Enough Data
-                      </span>
-                    )}
+                      {cat.hasEnoughData ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 800, color: badgeColor }}>
+                          {isLowPerf && (
+                            <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '0.1rem 0.45rem', borderRadius: 'var(--radius-full)', background: 'rgba(239, 68, 68, 0.14)', color: 'var(--accent-danger)' }}>
+                              Low Performance
+                            </span>
+                          )}
+                          <span>{cat.rawScore}% (+{cat.weightedContribution} pts)</span>
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: 'var(--radius-full)', background: 'var(--accent-warning-light)', color: 'var(--accent-warning)' }}>
+                          Not Enough Data (0 pts)
+                        </span>
+                      )}
+                    </div>
+                    <ProgressBar progress={cat.hasEnoughData ? cat.rawScore : 0} height={6} />
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{cat.evidenceSummary}</div>
                   </div>
-                  <ProgressBar progress={cat.hasEnoughData ? cat.rawScore : 0} height={6} />
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{cat.evidenceSummary}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
-          {/* Learning Profile Strip */}
+          {/* Learning Profile & Study Material Coverage Strip */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '1rem' }}>
             {[
               { label: 'Strong Subjects', val: profile.countsByClassification.Strong || 0, color: 'var(--accent-success)' },
               { label: 'Improving', val: profile.countsByClassification.Improving || 0, color: 'var(--accent-primary)' },
               { label: 'Needs Improvement', val: profile.countsByClassification['Needs Improvement'] || 0, color: 'var(--accent-danger)' },
-              { label: 'Not Started', val: profile.countsByClassification['Not Started'] || 0, color: 'var(--text-muted)' },
+              { label: 'Overall Guides', val: `${profile.totals.completedTopicsCount}/${profile.totals.totalTopics}`, color: 'var(--accent-secondary)' },
+              {
+                label: `Target Role Guides`,
+                val: `${profile.totals.targetSubjectCompletedTopics ?? 0}/${profile.totals.targetSubjectTotalTopics ?? 0} (${profile.totals.targetSubjectStudyMaterialPercent ?? 0}%)`,
+                color: 'var(--accent-primary)'
+              },
               { label: 'Active Streak', val: `${profile.totals.currentStreak}d`, color: '#f97316' }
             ].map((item) => (
               <div key={item.label} className="glass-panel" style={{ padding: '1rem 1.2rem' }}>
-                <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{item.label}</div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 900, color: item.color }}>{item.val}</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{item.label}</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 900, color: item.color }}>{item.val}</div>
               </div>
             ))}
           </div>
@@ -696,6 +733,24 @@ export default function LearningHub() {
       {/* ==================== TAB B: PERFORMANCE & SUBJECT ANALYTICS ==================== */}
       {activeTab === 'performance' && profile && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
+          {/* Study Material Completion: Overall vs Target Role */}
+          <div className="glass-panel" style={{ padding: '1.35rem 1.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem' }}>
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.4rem' }}>
+                <span>Overall Curriculum Guides</span>
+                <span>{profile.totals.completedTopicsCount}/{profile.totals.totalTopics} ({profile.totals.overallStudyMaterialPercent ?? 0}%)</span>
+              </div>
+              <ProgressBar progress={profile.totals.overallStudyMaterialPercent ?? 0} height={8} />
+            </div>
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.4rem' }}>
+                <span>Target Role ({profile.totals.targetRoleTitle || 'Software Engineer'}) Guides</span>
+                <span>{profile.totals.targetSubjectCompletedTopics ?? 0}/{profile.totals.targetSubjectTotalTopics ?? 0} ({profile.totals.targetSubjectStudyMaterialPercent ?? 0}%)</span>
+              </div>
+              <ProgressBar progress={profile.totals.targetSubjectStudyMaterialPercent ?? 0} height={8} />
+            </div>
+          </div>
+
           {/* Visual Analytics Charts (Real Data Only) */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
             {/* 14-Day Real Study Activity Histogram */}

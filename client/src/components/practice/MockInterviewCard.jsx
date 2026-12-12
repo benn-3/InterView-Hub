@@ -43,11 +43,12 @@ export default function MockInterviewCard({
   };
 
   const handleProceed = () => {
+    const finalScore = selfScore ?? 0;
     setUserAnswer('');
     setIsSubmitted(false);
     setCheckedPoints({});
     setSelfScore(null);
-    onNextQuestion(selfScore || 5);
+    onNextQuestion(finalScore);
   };
 
   return (

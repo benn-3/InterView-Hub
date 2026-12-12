@@ -58,6 +58,7 @@ export function buildLearningProfile({
   mockProgress = { completedSessions: 0, averageScore: 0, sessions: [] },
   streak = { currentStreak: 0, longestStreak: 0, lastActivityDate: null, totalActivities: 0 },
   activities = [],
+  targetRoleId = 'swe',
   localMcqAttempted = null, // Only passed in guest/offline mode; excluded on authoritative backend
   now = new Date(),
 } = {}) {
@@ -131,13 +132,23 @@ export function buildLearningProfile({
     entry.weakTopicMap.get(topicId).reasons.add(reason);
   };
 
-  // 1. Index study guides per subject
+  // 1. Index study guides per subject & target role subjects
+  const targetRole = CAREER_ROLES.find((r) => r.id === targetRoleId) || CAREER_ROLES[0];
+  const targetSubjectsSet = new Set(targetRole.requiredSubjects || []);
+  let targetSubjectTotalTopics = 0;
+  let targetSubjectCompletedTopics = 0;
+
   for (const topic of CANONICAL_TOPICS) {
     const slug = normalizeSubjectSlug(topic.subjectId);
     const entry = subjectStats.get(slug);
+    const isCompleted = completedSet.has(topic.id);
+    if (targetSubjectsSet.has(slug)) {
+      targetSubjectTotalTopics += 1;
+      if (isCompleted) targetSubjectCompletedTopics += 1;
+    }
     if (!entry) continue;
     entry.topics.push(topic);
-    if (completedSet.has(topic.id)) {
+    if (isCompleted) {
       entry.completedTopics += 1;
     }
   }
@@ -164,14 +175,15 @@ export function buildLearningProfile({
     }
   }
 
-  // 3. Process verified QuizAttempts (strictly excluding unverified attempts & unanswered/unverified items)
+  // 3. Process verified QuizAttempts (strictly excluding unverified attempts, unanswered items, and duplicate question double-counting)
   let totalVerifiedAttempts = 0;
   let unverifiedAttemptsCount = 0;
   const verifiedQuizTrend = [];
-  let totalVerifiedMcqsAttempted = 0;
-  let totalVerifiedMcqsCorrect = 0;
+  // Track unique verified canonical questions (latest chronological attempt wins, preventing 1-question repetition inflation)
+  const uniqueVerifiedMcqs = new Map();
+  let legacyMcqsAttempted = 0;
+  let legacyMcqsCorrect = 0;
 
-  // Deduplicate unique question latest/aggregate or sum verified answer attempts cleanly
   const chronologicalAttempts = [...(quizAttempts || [])].sort(
     (a, b) => new Date(a.completedAt || 0) - new Date(b.completedAt || 0)
   );
@@ -194,32 +206,27 @@ export function buildLearningProfile({
 
       for (const ans of answers) {
         if (ans.verified === false) continue;
-        // Do not treat unanswered slots as MCQ conceptual accuracy errors unless tracking assessment score
+        // Never treat unanswered slots as conceptual errors or answered attempts
         if (ans.isUnanswered || Number(ans.selectedOption) < 0) continue;
 
         const canonical = MCQ_BY_ID.get(ans.questionId);
         if (!canonical && attempt.gradingStatus) continue;
 
         const slug = normalizeSubjectSlug(ans.subject || canonical?.subject || attempt.subject);
-        const entry = subjectStats.get(slug);
         verifiedAnsCount += 1;
-        totalVerifiedMcqsAttempted += 1;
         if (ans.isCorrect) {
           verifiedCorrectCount += 1;
-          totalVerifiedMcqsCorrect += 1;
         }
 
-        if (entry) {
-          entry.verifiedMcqsAttempted += 1;
-          if (ans.isCorrect) {
-            entry.verifiedMcqsCorrect += 1;
-            entry.failedMcqIds.delete(ans.questionId);
-          } else {
-            entry.failedMcqIds.add(ans.questionId);
-            if (canonical?.relatedTopicId) {
-              addWeakTopic(slug, canonical.relatedTopicId, 'Missed MCQ assessment question');
-            }
-          }
+        uniqueVerifiedMcqs.set(ans.questionId, {
+          questionId: ans.questionId,
+          slug,
+          isCorrect: Boolean(ans.isCorrect),
+          relatedTopicId: canonical?.relatedTopicId || null,
+          completedAt: attempt.completedAt,
+        });
+
+        if (slug && subjectStats.has(slug)) {
           seenSubjectsInAttempt.add(slug);
           updateLastStudied(slug, attempt.completedAt);
         }
@@ -250,8 +257,8 @@ export function buildLearningProfile({
         entry.verifiedMcqsAttempted += tq;
         entry.verifiedMcqsCorrect += ca;
         entry.assessmentCount += 1;
-        totalVerifiedMcqsAttempted += tq;
-        totalVerifiedMcqsCorrect += ca;
+        legacyMcqsAttempted += tq;
+        legacyMcqsCorrect += ca;
         updateLastStudied(attemptSlug, attempt.completedAt);
         verifiedQuizTrend.push({
           attemptId: attempt._id ? String(attempt._id) : attempt.id || attempt.quizId,
@@ -267,25 +274,44 @@ export function buildLearningProfile({
   }
 
   // Optional guest-only local MCQ attempt fallback (never replaces server verification)
-  if (localMcqAttempted && typeof localMcqAttempted === 'object' && totalVerifiedMcqsAttempted === 0) {
+  if (
+    localMcqAttempted &&
+    typeof localMcqAttempted === 'object' &&
+    uniqueVerifiedMcqs.size === 0 &&
+    legacyMcqsAttempted === 0
+  ) {
     for (const [qid, rec] of Object.entries(localMcqAttempted)) {
       const canonical = MCQ_BY_ID.get(qid);
       if (!canonical) continue;
       const slug = normalizeSubjectSlug(canonical.subject);
-      const entry = subjectStats.get(slug);
-      if (!entry) continue;
-      entry.verifiedMcqsAttempted += 1;
-      totalVerifiedMcqsAttempted += 1;
-      if (rec.isCorrect) {
-        entry.verifiedMcqsCorrect += 1;
-        totalVerifiedMcqsCorrect += 1;
-      } else {
-        entry.failedMcqIds.add(qid);
-        if (canonical.relatedTopicId) {
-          addWeakTopic(slug, canonical.relatedTopicId, 'Missed practice MCQ');
-        }
+      uniqueVerifiedMcqs.set(qid, {
+        questionId: qid,
+        slug,
+        isCorrect: Boolean(rec.isCorrect),
+        relatedTopicId: canonical.relatedTopicId || null,
+        completedAt: rec.timestamp ? new Date(rec.timestamp) : null,
+      });
+      if (rec.timestamp && slug) updateLastStudied(slug, new Date(rec.timestamp));
+    }
+  }
+
+  // Accumulate deduplicated verified MCQ stats per subject and overall
+  let totalVerifiedMcqsAttempted = legacyMcqsAttempted;
+  let totalVerifiedMcqsCorrect = legacyMcqsCorrect;
+  for (const item of uniqueVerifiedMcqs.values()) {
+    totalVerifiedMcqsAttempted += 1;
+    if (item.isCorrect) totalVerifiedMcqsCorrect += 1;
+    const entry = subjectStats.get(item.slug);
+    if (!entry) continue;
+    entry.verifiedMcqsAttempted += 1;
+    if (item.isCorrect) {
+      entry.verifiedMcqsCorrect += 1;
+      entry.failedMcqIds.delete(item.questionId);
+    } else {
+      entry.failedMcqIds.add(item.questionId);
+      if (item.relatedTopicId) {
+        addWeakTopic(item.slug, item.relatedTopicId, 'Missed MCQ assessment question');
       }
-      if (rec.timestamp) updateLastStudied(slug, new Date(rec.timestamp));
     }
   }
 
@@ -387,7 +413,8 @@ export function buildLearningProfile({
 
     const practiceDone = entry.codingSolved + entry.sqlSolved;
     const practiceTotal = entry.codingTotal + entry.sqlTotal;
-    const practicePercent = practiceTotal > 0 ? clampPct(((practiceDone + 0.35 * entry.codingForReview) / practiceTotal) * 100) : null;
+    // Actual completed/solved coding & SQL evidence only (never award artificial credit for forReview)
+    const practicePercent = practiceTotal > 0 ? clampPct((practiceDone / practiceTotal) * 100) : null;
 
     const evidenceSignals =
       entry.completedTopics +
@@ -513,10 +540,15 @@ export function buildLearningProfile({
     });
   }
 
-  // Mock interview summary
+  // Mock interview summary (distinguish unattempted vs evaluated 0 score cleanly)
   const mockCompleted = Number(mockProgress?.completedSessions || 0);
-  let mockAvgOutOf10 = Number(mockProgress?.averageScore || 0);
-  if (!mockAvgOutOf10 && mockProgress?.answers && typeof mockProgress.answers === 'object') {
+  const hasExplicitAvg =
+    mockCompleted > 0 &&
+    (Number.isFinite(Number(mockProgress?.averageScore)) &&
+      ((Array.isArray(mockProgress?.sessions) && mockProgress.sessions.length > 0) ||
+        Number(mockProgress?.averageScore) > 0));
+  let mockAvgOutOf10 = hasExplicitAvg ? Number(mockProgress.averageScore) : null;
+  if (mockAvgOutOf10 === null && mockProgress?.answers && typeof mockProgress.answers === 'object') {
     const allScores = [];
     for (const sess of Object.values(mockProgress.answers)) {
       if (Array.isArray(sess?.scores)) {
@@ -529,7 +561,8 @@ export function buildLearningProfile({
       mockAvgOutOf10 = allScores.reduce((a, b) => a + b, 0) / allScores.length;
     }
   }
-  const mockAveragePercent = mockCompleted > 0 && mockAvgOutOf10 > 0 ? clampPct((mockAvgOutOf10 / 10) * 100) : null;
+  const mockAveragePercent =
+    mockCompleted > 0 && mockAvgOutOf10 !== null ? clampPct((mockAvgOutOf10 / 10) * 100) : null;
 
   return {
     subjects,
@@ -538,8 +571,19 @@ export function buildLearningProfile({
       totalSubjects: CANONICAL_SUBJECTS.length,
       totalTopics: CANONICAL_TOPICS.length,
       completedTopicsCount: completedSet.size,
+      overallStudyMaterialPercent:
+        CANONICAL_TOPICS.length > 0 ? clampPct((completedSet.size / CANONICAL_TOPICS.length) * 100) : 0,
+      targetRoleId: targetRole.id,
+      targetRoleTitle: targetRole.title,
+      targetSubjectCompletedTopics,
+      targetSubjectTotalTopics,
+      targetSubjectStudyMaterialPercent:
+        targetSubjectTotalTopics > 0
+          ? clampPct((targetSubjectCompletedTopics / targetSubjectTotalTopics) * 100)
+          : 0,
       totalVerifiedAttempts,
       unverifiedAttemptsCount,
+      uniqueVerifiedMcqsCount: uniqueVerifiedMcqs.size,
       totalVerifiedMcqsAttempted,
       totalVerifiedMcqsCorrect,
       overallVerifiedMcqAccuracy:
@@ -636,13 +680,13 @@ export function calculateInterviewReadiness(profile) {
     }
   }
 
-  // 2. Coding & DSA Practice (20%)
+  // 2. Coding & DSA Practice (20%) — strictly actual solved evidence only (no artificial review credit)
   {
     const w = READINESS_WEIGHTS.codingDsa;
     const touched = totals.codingSolvedCount + totals.codingForReviewCount;
     const enough = touched >= 1 && totals.codingTotal > 0;
     const rawScore = enough
-      ? clampPct(((totals.codingSolvedCount + 0.35 * totals.codingForReviewCount) / totals.codingTotal) * 100)
+      ? clampPct((totals.codingSolvedCount / totals.codingTotal) * 100)
       : null;
     const contrib = enough ? (rawScore * w.weight) / 100 : 0;
     categories.push({
@@ -652,13 +696,13 @@ export function calculateInterviewReadiness(profile) {
       hasEnoughData: enough,
       status: enough ? 'ready' : 'insufficient_data',
       evidenceSummary: enough
-        ? `${totals.codingSolvedCount}/${totals.codingTotal} coding problems solved (${totals.codingForReviewCount} in review)`
+        ? `${totals.codingSolvedCount}/${totals.codingTotal} coding solved${totals.codingForReviewCount > 0 ? ` (${totals.codingForReviewCount} marked for review — 0 solved credit)` : ''}`
         : `0/${totals.codingTotal} coding problems attempted`,
     });
     if (!enough) {
       scoreDrivers.push('Solve at least 1 DSA/OOP coding problem to score Coding & DSA (20%).');
     } else if (totals.codingForReviewCount > 0) {
-      scoreDrivers.push(`${totals.codingForReviewCount} coding problem(s) flagged for review reduce Coding score.`);
+      scoreDrivers.push(`${totals.codingForReviewCount} coding problem(s) flagged for review earn 0 solved credit until marked solved.`);
     }
   }
 
@@ -713,7 +757,7 @@ export function calculateInterviewReadiness(profile) {
     }
   }
 
-  // 5. Study Material Completion (10%)
+  // 5. Study Material Completion (10%) — tracks both overall curriculum and target role completion
   {
     const w = READINESS_WEIGHTS.studyMaterial;
     const enough = totals.completedTopicsCount >= 2;
@@ -727,7 +771,10 @@ export function calculateInterviewReadiness(profile) {
       weightedContribution: Math.round(contrib * 10) / 10,
       hasEnoughData: enough,
       status: enough ? 'ready' : 'insufficient_data',
-      evidenceSummary: `${totals.completedTopicsCount}/${totals.totalTopics} study guides completed`,
+      overallPercent: totals.overallStudyMaterialPercent ?? 0,
+      targetSubjectPercent: totals.targetSubjectStudyMaterialPercent ?? 0,
+      targetRoleTitle: totals.targetRoleTitle || 'Software Engineer',
+      evidenceSummary: `Overall: ${totals.completedTopicsCount}/${totals.totalTopics} (${totals.overallStudyMaterialPercent ?? 0}%) • Target (${totals.targetRoleTitle || 'SWE'}): ${totals.targetSubjectCompletedTopics ?? 0}/${totals.targetSubjectTotalTopics ?? 0} (${totals.targetSubjectStudyMaterialPercent ?? 0}%)`,
     });
   }
 
@@ -737,10 +784,14 @@ export function calculateInterviewReadiness(profile) {
     const enough = totals.flashcardsReviewedCount >= 5;
     let rawScore = null;
     if (enough) {
+      const middleLearning = Math.max(
+        0,
+        totals.flashcardsReviewedCount -
+          totals.flashcardsMasteredCount -
+          totals.forgottenFlashcardsCount
+      );
       const baseMastery =
-        ((totals.flashcardsMasteredCount +
-          0.55 * Math.max(0, totals.flashcardsReviewedCount - totals.flashcardsMasteredCount - totals.forgottenFlashcardsCount)) /
-          totals.flashcardsReviewedCount) *
+        ((totals.flashcardsMasteredCount + 0.55 * middleLearning) / totals.flashcardsReviewedCount) *
         100;
       const overduePenalty = Math.min(35, (totals.overdueFlashcardsCount / Math.max(1, totals.flashcardsReviewedCount)) * 45);
       rawScore = clampPct(baseMastery - overduePenalty);
@@ -784,13 +835,32 @@ export function calculateInterviewReadiness(profile) {
     });
   }
 
-  const readyCategories = categories.filter((c) => c.hasEnoughData);
-  const insufficientCategories = categories.filter((c) => !c.hasEnoughData);
+  const annotatedCategories = categories.map((c) => {
+    const performanceBand = !c.hasEnoughData
+      ? 'insufficient_data'
+      : c.rawScore < 50
+      ? 'low_performance'
+      : c.rawScore < 75
+      ? 'developing'
+      : 'strong';
+    return { ...c, performanceBand };
+  });
+
+  const readyCategories = annotatedCategories.filter((c) => c.hasEnoughData);
+  const insufficientCategories = annotatedCategories.filter((c) => !c.hasEnoughData);
+  const lowPerformanceCategories = readyCategories.filter((c) => c.rawScore < 50);
   const rawTotalContribution = readyCategories.reduce((sum, c) => sum + c.weightedContribution, 0);
   const coveredWeight = readyCategories.reduce((sum, c) => sum + c.weight, 0);
   const overallScore = clampPct(rawTotalContribution);
   const evidenceNormalizedScore =
     coveredWeight > 0 ? clampPct((rawTotalContribution / coveredWeight) * 100) : null;
+
+  const confidenceLabel =
+    coveredWeight >= 75
+      ? 'High Evidence Coverage'
+      : coveredWeight >= 40
+      ? 'Moderate Evidence Coverage'
+      : 'Low Evidence Coverage';
 
   const readinessBand =
     overallScore >= 75
@@ -811,10 +881,13 @@ export function calculateInterviewReadiness(profile) {
     overallScore,
     evidenceNormalizedScore,
     coveredWeight,
+    coveragePercent: coveredWeight,
+    confidenceLabel,
     readyCategoriesCount: readyCategories.length,
     insufficientCategoriesCount: insufficientCategories.length,
+    lowPerformanceCategoriesCount: lowPerformanceCategories.length,
     readinessBand,
-    categories,
+    categories: annotatedCategories,
     insufficientCategories: insufficientCategories.map((c) => ({
       key: c.key,
       label: c.label,
@@ -1069,10 +1142,24 @@ export function generateDailyStudyPlan({
   if (preserveCompleted && Array.isArray(existingTasks)) {
     for (const t of existingTasks) {
       if (t.completed) {
-        preservedTasks.push(t);
-        preservedIds.add(t.taskId);
-        if (t.relatedTopicId) preservedTopicIds.add(t.relatedTopicId);
-        usedMinutes += Number(t.estimatedMinutes) || 15;
+        const plainTask = {
+          taskId: t.taskId,
+          title: t.title,
+          category: t.category || 'study_guide',
+          subject: t.subject || 'General',
+          relatedTopicId: t.relatedTopicId || null,
+          link: t.link || '/subjects',
+          estimatedMinutes: Number(t.estimatedMinutes) || 15,
+          priority: t.priority || 'medium',
+          reason: t.reason || '',
+          completed: true,
+          completedAt: t.completedAt || now.toISOString(),
+          actualMinutes: Number(t.actualMinutes) || Number(t.estimatedMinutes) || 15,
+        };
+        preservedTasks.push(plainTask);
+        preservedIds.add(plainTask.taskId);
+        if (plainTask.relatedTopicId) preservedTopicIds.add(plainTask.relatedTopicId);
+        usedMinutes += plainTask.estimatedMinutes;
       }
     }
   }

@@ -20,6 +20,7 @@ export async function computeAuthoritativeLearningState(user, { timeZone = 'UTC'
   const activeStreak = computeActiveStreak(user.streak, timeZone);
   const now = new Date();
 
+  const lp = user.learningProfile || {};
   const profile = buildLearningProfile({
     completedLessonIds: user.completedLessonIds || [],
     quizAttempts,
@@ -29,6 +30,7 @@ export async function computeAuthoritativeLearningState(user, { timeZone = 'UTC'
     mockProgress: user.mockProgress || { completedSessions: 0, averageScore: 0, sessions: [] },
     streak: activeStreak,
     activities,
+    targetRoleId: lp.targetRoleId || 'swe',
     now,
   });
 
@@ -53,7 +55,6 @@ export async function computeAuthoritativeLearningState(user, { timeZone = 'UTC'
     else if (act.activityType === 'coding_solved' || act.activityType === 'sql_solved') weeklyCodingSql += 1;
   }
 
-  const lp = user.learningProfile || {};
   const weeklyTargets = {
     topics: { completed: weeklyLessons, target: Number(lp.weeklyTargetTopics) || 10 },
     questions: { completed: weeklyQuizzes, target: Number(lp.weeklyTargetQuestions) || 25 },

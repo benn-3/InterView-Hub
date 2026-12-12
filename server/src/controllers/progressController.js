@@ -578,6 +578,7 @@ export async function resetUserProgress(req, res, next) {
     await Promise.all([
       dataService.resetFlashcardReviews(user._id),
       dataService.resetLearningPlans(user._id),
+      dataService.resetInterviewSessions(user._id),
     ]);
     await user.save();
 
