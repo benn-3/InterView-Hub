@@ -21,6 +21,11 @@ import { useProgress } from '../hooks/useProgress';
 import { progressApi } from '../services/api';
 import { getLastStudiedTopic, getRecentTopics, getTodayGoals, getCompletedTopics } from '../utils/storage';
 import { getAllSubjects, allMarkdownTopics } from '../contentRegistry';
+import { interviewQuestionsData } from '../data/interviewQuestions';
+import { mcqsData } from '../data/mcqs';
+import { codingProblemsData } from '../data/codingProblems';
+import { sqlProblemsData } from '../data/sqlProblems';
+import { flashcardsData } from '../data/flashcards';
 import SubjectCard from '../components/common/SubjectCard';
 import ProgressBar from '../components/common/ProgressBar';
 
@@ -75,42 +80,42 @@ export default function Dashboard() {
   const quickPractice = [
     {
       title: 'Interview Q&A',
-      desc: '120+ in-depth model answers',
+      desc: `${interviewQuestionsData.length} model answers across 22 subjects`,
       icon: HelpCircle,
       color: '#6366f1',
       link: '/questions'
     },
     {
-      title: '10 MCQs',
-      desc: 'Speed-run conceptual questions',
+      title: `${mcqsData.length} MCQs`,
+      desc: 'Practice & timed conceptual assessments',
       icon: Brain,
       color: 'var(--accent-primary)',
       link: '/practice/mcqs'
     },
     {
-      title: '5 Coding Problems',
-      desc: 'Data structures & algorithms',
+      title: `${codingProblemsData.length} Coding Problems`,
+      desc: 'IDE workspace & timed DSA interviews',
       icon: Code2,
       color: 'var(--accent-secondary)',
       link: '/coding'
     },
     {
-      title: '5 SQL Questions',
+      title: `${sqlProblemsData.length} SQL Questions`,
       desc: 'Complex joins, aggregates & CTEs',
       icon: Database,
       color: '#3b82f6',
       link: '/sql'
     },
     {
-      title: 'Flashcards',
-      desc: 'Active recall spaced revision',
+      title: `${flashcardsData.length} Flashcards`,
+      desc: 'SM-2 spaced-repetition active recall',
       icon: Layers,
       color: 'var(--accent-warning)',
       link: '/flashcards'
     },
     {
       title: 'Mock Interview',
-      desc: 'Interactive interview simulation',
+      desc: 'Adaptive AI & rubric simulation',
       icon: MessageSquareCode,
       color: 'var(--accent-important)',
       link: '/mock-interview'

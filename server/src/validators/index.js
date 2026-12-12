@@ -429,3 +429,206 @@ export const validateDiagnosticStart = validate([
     .trim()
     .isLength({ min: 6, max: 128 }),
 ]);
+
+/**
+ * AI Mock Interview session validators
+ */
+export const validateCreateInterviewSession = validate([
+  body('targetRoleId')
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ min: 2, max: 64 }),
+  body('companyId')
+    .optional({ values: 'null' })
+    .isString()
+    .trim()
+    .isLength({ max: 64 }),
+  body('interviewType')
+    .optional()
+    .isIn([
+      'technical',
+      'coding',
+      'system_design',
+      'fullstack',
+      'devops',
+      'cloud_support',
+      'hr',
+      'managerial',
+    ])
+    .withMessage('Invalid interviewType'),
+  body('difficulty')
+    .optional()
+    .isIn(['beginner', 'intermediate', 'advanced'])
+    .withMessage('difficulty must be beginner, intermediate, or advanced'),
+  body('durationMinutes')
+    .optional()
+    .isInt({ min: 10, max: 120 })
+    .withMessage('durationMinutes must be between 10 and 120'),
+  body('questionCount')
+    .optional()
+    .isInt({ min: 3, max: 12 })
+    .withMessage('questionCount must be between 3 and 12'),
+  body('subject').optional().isString().trim().isLength({ max: 64 }),
+  body('experienceLevel')
+    .optional()
+    .isIn(['entry', 'mid', 'senior'])
+    .withMessage('experienceLevel must be entry, mid, or senior'),
+  body('timeZone').optional().isString(),
+]);
+
+export const validateInterviewSessionParam = validate([
+  param('sessionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .isLength({ min: 6, max: 128 })
+    .withMessage('Valid sessionId is required'),
+]);
+
+export const validateSubmitInterviewAnswer = validate([
+  param('sessionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('sessionId is required'),
+  body('questionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('questionId is required'),
+  body('skip').optional().isBoolean(),
+  body('answerText')
+    .if((value, { req }) => req.body?.skip !== true)
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 10000 })
+    .withMessage('answerText must be between 1 and 10000 characters'),
+  body('submissionEventId')
+    .optional({ values: 'null' })
+    .isString()
+    .trim()
+    .isLength({ min: 4, max: 128 }),
+  body('timeZone').optional().isString(),
+]);
+
+export const validateSubmitInterviewFollowUp = validate([
+  param('sessionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('sessionId is required'),
+  body('questionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('questionId is required'),
+  body('followUpAnswer')
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 8000 })
+    .withMessage('followUpAnswer must be between 1 and 8000 characters'),
+]);
+
+export const validateUpdateInterviewStatus = validate([
+  param('sessionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('sessionId is required'),
+  body('status')
+    .isIn(['in_progress', 'paused', 'completed'])
+    .withMessage('status must be in_progress, paused, or completed'),
+  body('timeZone').optional().isString(),
+]);
+
+export const validatePagination = validate([
+  query('limit')
+    .optional()
+    .isInt({ min: 1, max: 50 })
+    .withMessage('limit must be between 1 and 50'),
+  query('skip')
+    .optional()
+    .isInt({ min: 0, max: 10000 })
+    .withMessage('skip must be a non-negative integer'),
+  query('status')
+    .optional()
+    .isIn(['in_progress', 'paused', 'completed'])
+    .withMessage('status must be in_progress, paused, or completed'),
+]);
+
+/**
+ * Phase 7 Coding Workspace & Interview validators
+ */
+export const validateCodingExecuteOrSubmit = validate([
+  body('problemId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .isLength({ max: 64 })
+    .withMessage('Valid problemId is required'),
+  body('language')
+    .isIn(['javascript', 'python', 'java', 'cpp'])
+    .withMessage('language must be one of: javascript, python, java, cpp'),
+  body('sourceCode')
+    .isString()
+    .isLength({ min: 1, max: 32768 })
+    .withMessage('sourceCode must be between 1 and 32768 bytes'),
+  body('submissionEventId')
+    .optional({ values: 'null' })
+    .isString()
+    .trim()
+    .isLength({ min: 4, max: 128 }),
+  body('includeAiReview').optional().isBoolean(),
+  body('timeZone').optional().isString(),
+]);
+
+export const validateStartCodingInterview = validate([
+  body('targetRoleId').optional().isString().trim().isLength({ max: 64 }),
+  body('difficulty')
+    .optional()
+    .isIn(['all', 'easy', 'medium', 'hard'])
+    .withMessage('difficulty must be all, easy, medium, or hard'),
+  body('problemCount')
+    .optional()
+    .isInt({ min: 1, max: 6 })
+    .withMessage('problemCount must be between 1 and 6'),
+  body('durationMinutes')
+    .optional()
+    .isInt({ min: 10, max: 180 })
+    .withMessage('durationMinutes must be between 10 and 180'),
+]);
+
+export const validateCodingSessionParam = validate([
+  param('sessionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .isLength({ min: 6, max: 128 })
+    .withMessage('Valid sessionId is required'),
+]);
+
+export const validateUpdateCodingInterview = validate([
+  param('sessionId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('sessionId is required'),
+  body('status')
+    .optional({ values: 'null' })
+    .isIn(['in_progress', 'paused', 'completed'])
+    .withMessage('status must be in_progress, paused, or completed'),
+  body('submitLanguage')
+    .optional({ values: 'null' })
+    .isIn(['javascript', 'python', 'java', 'cpp']),
+  body('submitCode')
+    .optional({ values: 'null' })
+    .isString()
+    .isLength({ max: 32768 }),
+  body('draftCode')
+    .optional({ values: 'null' })
+    .isString()
+    .isLength({ max: 32768 }),
+  body('elapsedSeconds').optional({ values: 'null' }).isInt({ min: 0, max: 86400 }),
+  body('timeZone').optional().isString(),
+]);

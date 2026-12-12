@@ -2129,6 +2129,55 @@ export const CODING_CATALOG = [
     "subject": "DSA",
     "subjectId": "dsa",
     "difficulty": "hard"
+  },
+  {
+    "id": "code_6",
+    "title": "Valid Parentheses",
+    "subject": "DSA",
+    "subjectId": "dsa",
+    "difficulty": "easy"
+  },
+  {
+    "id": "code_7",
+    "title": "Search in Rotated Sorted Array",
+    "subject": "DSA",
+    "subjectId": "dsa",
+    "difficulty": "medium"
+  },
+  {
+    "id": "code_8",
+    "title": "Merge Overlapping Intervals",
+    "subject": "DSA",
+    "subjectId": "dsa",
+    "difficulty": "medium"
+  },
+  {
+    "id": "code_9",
+    "title": "Binary Tree Level Order Traversal",
+    "subject": "DSA",
+    "subjectId": "dsa",
+    "difficulty": "medium"
+  },
+  {
+    "id": "code_10",
+    "title": "Coin Change (Minimum Coins)",
+    "subject": "DSA",
+    "subjectId": "dsa",
+    "difficulty": "medium"
+  },
+  {
+    "id": "code_11",
+    "title": "Group Anagrams",
+    "subject": "DSA",
+    "subjectId": "dsa",
+    "difficulty": "medium"
+  },
+  {
+    "id": "code_12",
+    "title": "Top K Frequent Elements",
+    "subject": "DSA",
+    "subjectId": "dsa",
+    "difficulty": "medium"
   }
 ];
 

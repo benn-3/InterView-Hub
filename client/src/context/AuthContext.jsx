@@ -12,6 +12,9 @@ import {
   getPendingFlashcardReviews,
   removePendingFlashcardReviews,
   applyServerFlashcardSchedules,
+  getAuthOwnerId,
+  setAuthOwnerId,
+  clearUserScopedStorage,
 } from '../utils/storage';
 import { allMarkdownTopics } from '../contentRegistry';
 
@@ -56,6 +59,12 @@ export function AuthProvider({ children }) {
       setLoading(true);
       const data = await authApi.getMe();
       if (data.authenticated && data.user) {
+        const nextOwnerId = String(data.user.id || data.user._id || data.user.googleSub || '');
+        const prevOwner = getAuthOwnerId();
+        if (prevOwner && prevOwner !== nextOwnerId) {
+          clearUserScopedStorage();
+        }
+        setAuthOwnerId(nextOwnerId);
         setUser(data.user);
         await hydrateCloudProgress();
       } else {
@@ -78,6 +87,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const handleExpired = () => {
       console.info('[Auth] Server session expired. Resetting authenticated state.');
+      clearUserScopedStorage();
       setUser(null);
     };
     window.addEventListener('interview_session_expired', handleExpired);
@@ -156,9 +166,15 @@ export function AuthProvider({ children }) {
       const res = await authApi.loginWithGoogle(idToken);
 
       if (res.success && res.user) {
+        const nextOwnerId = String(res.user.id || res.user._id || res.user.googleSub || '');
+        const prevOwner = getAuthOwnerId();
+        if (prevOwner && prevOwner !== nextOwnerId) {
+          clearUserScopedStorage();
+        }
+        setAuthOwnerId(nextOwnerId);
         setUser(res.user);
 
-        // Synchronize local data to user's MongoDB profile, then hydrate merged state
+        // Synchronize anonymous/same-user local data to MongoDB, then hydrate merged cloud state
         await migrateLocalProgress();
         await hydrateCloudProgress();
 
@@ -188,9 +204,9 @@ export function AuthProvider({ children }) {
     } catch (err) {
       console.warn('[Auth] Logout warning:', err.message);
     } finally {
+      clearUserScopedStorage();
       setUser(null);
       setLoading(false);
-      window.dispatchEvent(new Event('interview_storage_updated'));
     }
   };
 

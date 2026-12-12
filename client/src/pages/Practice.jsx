@@ -16,11 +16,13 @@ import { mcqsData } from '../data/mcqs';
 import { codingProblemsData } from '../data/codingProblems';
 import { sqlProblemsData } from '../data/sqlProblems';
 import { flashcardsData } from '../data/flashcards';
+import { getAllSubjects } from '../contentRegistry';
 import { useProgress } from '../hooks/useProgress';
 import ProgressBar from '../components/common/ProgressBar';
 
 export default function PracticeHub() {
   const progress = useProgress();
+  const subjectsCount = getAllSubjects().length;
 
   const practiceSections = [
     {
@@ -31,7 +33,7 @@ export default function PracticeHub() {
       link: '/questions',
       stats: [
         { label: 'Available', value: interviewQuestionsData.length },
-        { label: 'Domains', value: '15 Subjects' },
+        { label: 'Domains', value: `${subjectsCount} Subjects` },
         { label: 'Model Answers', value: 'Full Rubric' }
       ],
       progressPercent: 100

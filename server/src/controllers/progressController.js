@@ -579,6 +579,7 @@ export async function resetUserProgress(req, res, next) {
       dataService.resetFlashcardReviews(user._id),
       dataService.resetLearningPlans(user._id),
       dataService.resetInterviewSessions(user._id),
+      dataService.resetCodingWorkspaceData(user._id),
     ]);
     await user.save();
 

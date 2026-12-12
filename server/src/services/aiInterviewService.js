@@ -15,7 +15,7 @@ import {
 const DEFAULT_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 12000;
 const MAX_ANSWER_CHARS = 6000;
 
-function detectProviderConfig(env = process.env) {
+export function detectProviderConfig(env = process.env) {
   const explicit = String(env.AI_PROVIDER || 'auto').toLowerCase().trim();
   if (explicit === 'none' || explicit === 'fallback') {
     return { provider: 'none', apiKey: null, model: null };
@@ -167,7 +167,14 @@ function buildEvaluationPrompt({ question, answerText, interviewType, roleTitle,
   };
 }
 
-async function callProviderApi({ config, systemPrompt, userPrompt, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+function classifyHttpFailure(status) {
+  if (status === 429) return 'RATE_LIMITED';
+  if (status === 401 || status === 403) return 'AUTH_ERROR';
+  if (status >= 500) return 'PROVIDER_OUTAGE';
+  return `PROVIDER_HTTP_${status}`;
+}
+
+export async function callProviderApi({ config, systemPrompt, userPrompt, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -191,18 +198,21 @@ async function callProviderApi({ config, systemPrompt, userPrompt, fetchImpl = f
           ],
         }),
       });
-      if (res.status === 429) throw new Error('RATE_LIMITED');
-      if (!res.ok) throw new Error(`PROVIDER_HTTP_${res.status}`);
+      if (!res.ok) throw new Error(classifyHttpFailure(res.status));
       const data = await res.json();
       return data?.choices?.[0]?.message?.content || '';
     }
 
     if (config.provider === 'gemini') {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
+      // Pass Gemini key in header rather than URL query string so keys never appear in URLs or traces
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:generateContent`;
       const res = await fetchImpl(endpoint, {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': config.apiKey,
+        },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
           generationConfig: {
@@ -211,8 +221,7 @@ async function callProviderApi({ config, systemPrompt, userPrompt, fetchImpl = f
           },
         }),
       });
-      if (res.status === 429) throw new Error('RATE_LIMITED');
-      if (!res.ok) throw new Error(`PROVIDER_HTTP_${res.status}`);
+      if (!res.ok) throw new Error(classifyHttpFailure(res.status));
       const data = await res.json();
       return data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     }
@@ -234,8 +243,7 @@ async function callProviderApi({ config, systemPrompt, userPrompt, fetchImpl = f
           messages: [{ role: 'user', content: userPrompt }],
         }),
       });
-      if (res.status === 429) throw new Error('RATE_LIMITED');
-      if (!res.ok) throw new Error(`PROVIDER_HTTP_${res.status}`);
+      if (!res.ok) throw new Error(classifyHttpFailure(res.status));
       const data = await res.json();
       return data?.content?.[0]?.text || '';
     }
@@ -245,7 +253,18 @@ async function callProviderApi({ config, systemPrompt, userPrompt, fetchImpl = f
     if (err?.name === 'AbortError') {
       throw new Error('TIMEOUT');
     }
-    throw err;
+    const known = String(err?.message || '');
+    if (
+      known === 'RATE_LIMITED' ||
+      known === 'AUTH_ERROR' ||
+      known === 'PROVIDER_OUTAGE' ||
+      known === 'NO_PROVIDER' ||
+      known.startsWith('PROVIDER_HTTP_')
+    ) {
+      throw err;
+    }
+    // Scrub raw transport errors so URLs/headers never leak
+    throw new Error('PROVIDER_OUTAGE');
   } finally {
     clearTimeout(timer);
   }
@@ -306,6 +325,8 @@ export async function evaluateInterviewAnswer({
     const msg = String(err?.message || 'PROVIDER_ERROR');
     let reason = 'provider_error';
     if (msg === 'RATE_LIMITED') reason = 'rate_limited';
+    else if (msg === 'AUTH_ERROR') reason = 'auth_error';
+    else if (msg === 'PROVIDER_OUTAGE') reason = 'provider_outage';
     else if (msg === 'TIMEOUT') reason = 'timeout';
     else if (msg.startsWith('MALFORMED') || msg.startsWith('MISSING_RUBRIC')) reason = 'malformed_response';
 
@@ -365,7 +386,7 @@ export async function evaluateFollowUpResponse({
     }
   }
 
-  // Rule-based deterministic follow-up evaluation
+  // Rule-based deterministic follow-up evaluation (concise conversational answers shouldn't be penalized harshly for length)
   const simulated = evaluateAnswerRuleBased({
     question: {
       ...question,
@@ -376,9 +397,16 @@ export async function evaluateFollowUpResponse({
     interviewType,
   });
 
+  const wordsCount = trimmed.split(/\s+/).filter(Boolean).length;
+  const followUpBoost = wordsCount >= 10 ? 1.5 : 0;
+  const followUpScore = Math.max(
+    0,
+    Math.min(10, Math.round((simulated.overallScore + followUpBoost) * 10) / 10)
+  );
+
   return {
     evaluationSource: 'rule_based_fallback',
-    clarityScore: simulated.overallScore,
+    clarityScore: followUpScore,
     addressedConcepts: simulated.correctConcepts,
     feedbackSummary:
       simulated.correctConcepts.length > 0

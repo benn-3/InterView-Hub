@@ -295,3 +295,111 @@ export const learningApi = {
       }),
     }),
 };
+
+// Phase 6: AI Mock Interviews & Adaptive Interview Simulation API
+export const interviewApi = {
+  startSession: (config = {}) =>
+    request('/interviews/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...config,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  listSessions: (limit = 20, skip = 0, status = null) => {
+    const params = new URLSearchParams({ limit: String(limit), skip: String(skip) });
+    if (status) params.append('status', status);
+    return request(`/interviews/sessions?${params.toString()}`);
+  },
+  getSession: (sessionId) =>
+    request(`/interviews/sessions/${encodeURIComponent(sessionId)}`),
+  submitAnswer: (sessionId, { questionId, answerText, submissionEventId }) =>
+    request(`/interviews/sessions/${encodeURIComponent(sessionId)}/answers`, {
+      method: 'POST',
+      body: JSON.stringify({
+        questionId,
+        answerText,
+        submissionEventId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  skipQuestion: (sessionId, { questionId, submissionEventId }) =>
+    request(`/interviews/sessions/${encodeURIComponent(sessionId)}/evaluate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        questionId,
+        skip: true,
+        submissionEventId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  submitFollowUp: (sessionId, { questionId, followUpAnswer }) =>
+    request(`/interviews/sessions/${encodeURIComponent(sessionId)}/follow-up`, {
+      method: 'POST',
+      body: JSON.stringify({ questionId, followUpAnswer }),
+    }),
+  updateStatus: (sessionId, status) =>
+    request(`/interviews/sessions/${encodeURIComponent(sessionId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  getAnalytics: () => request('/interviews/analytics'),
+};
+
+// Phase 7: Coding Interview Workspace & Execution Sandbox API
+export const codingApi = {
+  listProblems: ({ difficulty = 'all', subject = 'all', tag = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (difficulty && difficulty !== 'all') params.append('difficulty', difficulty);
+    if (subject && subject !== 'all') params.append('subject', subject);
+    if (tag) params.append('tag', tag);
+    const qs = params.toString();
+    return request(`/coding/problems${qs ? `?${qs}` : ''}`);
+  },
+  getProblemDetail: (problemId) =>
+    request(`/coding/problems/${encodeURIComponent(problemId)}`),
+  executeCode: ({ problemId, language, sourceCode, includeAiReview = false }) =>
+    request('/coding/execute', {
+      method: 'POST',
+      body: JSON.stringify({ problemId, language, sourceCode, includeAiReview }),
+    }),
+  submitSolution: ({
+    problemId,
+    language,
+    sourceCode,
+    submissionEventId,
+    includeAiReview = true,
+  }) =>
+    request('/coding/submit', {
+      method: 'POST',
+      body: JSON.stringify({
+        problemId,
+        language,
+        sourceCode,
+        submissionEventId,
+        includeAiReview,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  startInterview: (config = {}) =>
+    request('/coding/interviews', {
+      method: 'POST',
+      body: JSON.stringify(config),
+    }),
+  listInterviews: (limit = 20, skip = 0) =>
+    request(`/coding/interviews?limit=${limit}&skip=${skip}`),
+  getInterview: (sessionId) =>
+    request(`/coding/interviews/${encodeURIComponent(sessionId)}`),
+  updateInterview: (sessionId, updates = {}) =>
+    request(`/coding/interviews/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        ...updates,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    }),
+  getAnalytics: () => request('/coding/analytics'),
+};

@@ -22,8 +22,13 @@ export async function verifyGoogleIdToken(idToken) {
     throw new Error('Missing or invalid Google ID token');
   }
 
-  // If running in development mode, check if this is a simulated demo token
-  if (process.env.NODE_ENV !== 'production' && idToken.startsWith('mock_dev_token_')) {
+  // Strictly restrict simulated dev tokens to local non-deployed environments
+  const isCloudDeployed =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.RENDER) ||
+    Boolean(process.env.VERCEL);
+
+  if (!isCloudDeployed && idToken.startsWith('mock_dev_token_')) {
     const parts = idToken.split('_');
     const identifier = parts[3] || 'candidate';
     return {

@@ -11,10 +11,11 @@ import {
  * Loads all user-scoped evidence cleanly and computes authoritative learning state.
  */
 export async function computeAuthoritativeLearningState(user, { timeZone = 'UTC' } = {}) {
-  const [quizAttempts, flashcardSchedules, activities] = await Promise.all([
+  const [quizAttempts, flashcardSchedules, activities, codingSubmissions] = await Promise.all([
     dataService.getAllUserQuizAttempts(user._id),
     dataService.getUserFlashcardReviewMap(user._id),
     dataService.getUserActivities(user._id, 500),
+    dataService.listUserCodingSubmissions(user._id, { limit: 200 }),
   ]);
 
   const activeStreak = computeActiveStreak(user.streak, timeZone);
@@ -26,6 +27,7 @@ export async function computeAuthoritativeLearningState(user, { timeZone = 'UTC'
     quizAttempts,
     flashcardSchedules,
     codingProgress: user.codingProgress || { solved: [], forReview: [] },
+    codingSubmissions,
     sqlProgress: user.sqlProgress || { solved: [] },
     mockProgress: user.mockProgress || { completedSessions: 0, averageScore: 0, sessions: [] },
     streak: activeStreak,

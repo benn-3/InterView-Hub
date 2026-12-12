@@ -7,6 +7,8 @@ import { FlashcardReviewLog } from '../models/FlashcardReviewLog.js';
 import { FlashcardSession } from '../models/FlashcardSession.js';
 import { StudyPlan } from '../models/StudyPlan.js';
 import { InterviewSession } from '../models/InterviewSession.js';
+import { CodingSubmission } from '../models/CodingSubmission.js';
+import { CodingInterviewSession } from '../models/CodingInterviewSession.js';
 import { StudyActivity } from '../models/StudyActivity.js';
 import { isDbConnected } from '../config/database.js';
 import { getMcqAnswerKey } from './mcqBankService.js';
@@ -26,6 +28,8 @@ const memFlashcardLogs = [];
 const memFlashcardSessions = new Map(); // key: sessionId
 const memStudyPlans = new Map(); // key: `${userId}:${planDate}`
 const memInterviewSessions = new Map(); // key: sessionId
+const memCodingSubmissions = [];
+const memCodingInterviews = new Map(); // key: sessionId
 const memActivities = [];
 let memSeq = 0;
 
@@ -847,6 +851,62 @@ export const dataService = {
     return JSON.parse(JSON.stringify(updated));
   },
 
+  async claimInterviewAnswerSlot(userId, sessionId, questionId, updates) {
+    if (isDbConnected()) {
+      return await InterviewSession.findOneAndUpdate(
+        {
+          sessionId,
+          userId,
+          status: { $ne: 'completed' },
+          'answers.questionId': { $ne: questionId },
+        },
+        { $set: updates },
+        { new: true }
+      ).lean();
+    }
+    const existing = memInterviewSessions.get(sessionId);
+    if (
+      !existing ||
+      existing.userId.toString() !== userId.toString() ||
+      existing.status === 'completed' ||
+      (existing.answers || []).some((a) => a.questionId === questionId)
+    ) {
+      return null;
+    }
+    const updated = {
+      ...existing,
+      ...updates,
+      updatedAt: new Date(),
+    };
+    memInterviewSessions.set(sessionId, updated);
+    return JSON.parse(JSON.stringify(updated));
+  },
+
+  async claimInterviewCompletion(userId, sessionId, completionUpdates) {
+    if (isDbConnected()) {
+      return await InterviewSession.findOneAndUpdate(
+        { sessionId, userId, status: { $ne: 'completed' } },
+        { $set: completionUpdates },
+        { new: true }
+      ).lean();
+    }
+    const existing = memInterviewSessions.get(sessionId);
+    if (
+      !existing ||
+      existing.userId.toString() !== userId.toString() ||
+      existing.status === 'completed'
+    ) {
+      return null;
+    }
+    const updated = {
+      ...existing,
+      ...completionUpdates,
+      updatedAt: new Date(),
+    };
+    memInterviewSessions.set(sessionId, updated);
+    return JSON.parse(JSON.stringify(updated));
+  },
+
   async resetInterviewSessions(userId) {
     if (isDbConnected()) {
       await InterviewSession.deleteMany({ userId });
@@ -855,6 +915,159 @@ export const dataService = {
     const uid = userId.toString();
     for (const [k, v] of memInterviewSessions.entries()) {
       if (v.userId.toString() === uid) memInterviewSessions.delete(k);
+    }
+  },
+
+  // ==================== CODING SUBMISSIONS & INTERVIEWS ====================
+
+  async getCodingSubmissionByEventId(userId, submissionEventId) {
+    if (!submissionEventId) return null;
+    if (isDbConnected()) {
+      return await CodingSubmission.findOne({ userId, submissionEventId }).lean();
+    }
+    const uid = userId.toString();
+    const found = memCodingSubmissions.find(
+      (s) => s.userId.toString() === uid && s.submissionEventId === submissionEventId
+    );
+    return found ? JSON.parse(JSON.stringify(found)) : null;
+  },
+
+  async createCodingSubmission(submissionData) {
+    if (isDbConnected()) {
+      const doc = await CodingSubmission.create(submissionData);
+      return doc.toObject();
+    }
+    if (submissionData.submissionEventId) {
+      const uid = submissionData.userId.toString();
+      const dup = memCodingSubmissions.find(
+        (s) => s.userId.toString() === uid && s.submissionEventId === submissionData.submissionEventId
+      );
+      if (dup) {
+        const err = new Error('Duplicate submissionEventId');
+        err.code = 11000;
+        throw err;
+      }
+    }
+    const rec = {
+      _id: `csub_${Date.now()}_${++memSeq}`,
+      ...submissionData,
+      userId: submissionData.userId.toString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    memCodingSubmissions.unshift(rec);
+    return JSON.parse(JSON.stringify(rec));
+  },
+
+  async listUserCodingSubmissions(userId, { problemId = null, limit = 25 } = {}) {
+    if (isDbConnected()) {
+      const filter = { userId };
+      if (problemId) filter.problemId = problemId;
+      return await CodingSubmission.find(filter)
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean();
+    }
+    const uid = userId.toString();
+    return memCodingSubmissions
+      .filter((s) => s.userId.toString() === uid && (!problemId || s.problemId === problemId))
+      .slice(0, limit)
+      .map((s) => JSON.parse(JSON.stringify(s)));
+  },
+
+  async createCodingInterviewSession(sessionData) {
+    if (isDbConnected()) {
+      const doc = await CodingInterviewSession.create(sessionData);
+      return doc.toObject();
+    }
+    const rec = {
+      _id: `civ_${Date.now()}_${++memSeq}`,
+      ...sessionData,
+      userId: sessionData.userId.toString(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    memCodingInterviews.set(rec.sessionId, rec);
+    return JSON.parse(JSON.stringify(rec));
+  },
+
+  async getCodingInterviewSessionById(userId, sessionId) {
+    if (isDbConnected()) {
+      return await CodingInterviewSession.findOne({ sessionId, userId }).lean();
+    }
+    const found = memCodingInterviews.get(sessionId);
+    if (!found || found.userId.toString() !== userId.toString()) return null;
+    return JSON.parse(JSON.stringify(found));
+  },
+
+  async listUserCodingInterviewSessions(userId, { limit = 20, skip = 0 } = {}) {
+    if (isDbConnected()) {
+      const [sessions, total] = await Promise.all([
+        CodingInterviewSession.find({ userId })
+          .sort({ updatedAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        CodingInterviewSession.countDocuments({ userId }),
+      ]);
+      return { sessions, total };
+    }
+    const uid = userId.toString();
+    const list = Array.from(memCodingInterviews.values())
+      .filter((s) => s.userId.toString() === uid)
+      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+    return {
+      sessions: list.slice(skip, skip + limit).map((s) => JSON.parse(JSON.stringify(s))),
+      total: list.length,
+    };
+  },
+
+  async updateCodingInterviewSession(userId, sessionId, updates) {
+    if (isDbConnected()) {
+      return await CodingInterviewSession.findOneAndUpdate(
+        { sessionId, userId },
+        { $set: updates },
+        { new: true }
+      ).lean();
+    }
+    const existing = memCodingInterviews.get(sessionId);
+    if (!existing || existing.userId.toString() !== userId.toString()) return null;
+    const updated = { ...existing, ...updates, updatedAt: new Date() };
+    memCodingInterviews.set(sessionId, updated);
+    return JSON.parse(JSON.stringify(updated));
+  },
+
+  async claimCodingInterviewCompletion(userId, sessionId, updates) {
+    if (isDbConnected()) {
+      return await CodingInterviewSession.findOneAndUpdate(
+        { sessionId, userId, status: { $ne: 'completed' } },
+        { $set: updates },
+        { new: true }
+      ).lean();
+    }
+    const existing = memCodingInterviews.get(sessionId);
+    if (!existing || existing.userId.toString() !== userId.toString() || existing.status === 'completed') {
+      return null;
+    }
+    const updated = { ...existing, ...updates, updatedAt: new Date() };
+    memCodingInterviews.set(sessionId, updated);
+    return JSON.parse(JSON.stringify(updated));
+  },
+
+  async resetCodingWorkspaceData(userId) {
+    if (isDbConnected()) {
+      await Promise.all([
+        CodingSubmission.deleteMany({ userId }),
+        CodingInterviewSession.deleteMany({ userId }),
+      ]);
+      return;
+    }
+    const uid = userId.toString();
+    for (let i = memCodingSubmissions.length - 1; i >= 0; i -= 1) {
+      if (memCodingSubmissions[i].userId.toString() === uid) memCodingSubmissions.splice(i, 1);
+    }
+    for (const [k, v] of memCodingInterviews.entries()) {
+      if (v.userId.toString() === uid) memCodingInterviews.delete(k);
     }
   },
 };

@@ -54,6 +54,7 @@ export function buildLearningProfile({
   quizAttempts = [],
   flashcardSchedules = {},
   codingProgress = { solved: [], forReview: [] },
+  codingSubmissions = [],
   sqlProgress = { solved: [] },
   mockProgress = { completedSessions: 0, averageScore: 0, sessions: [] },
   streak = { currentStreak: 0, longestStreak: 0, lastActivityDate: null, totalActivities: 0 },
@@ -66,6 +67,12 @@ export function buildLearningProfile({
   const codingSolvedSet = new Set((codingProgress?.solved || []).map(String));
   const codingReviewSet = new Set((codingProgress?.forReview || []).map(String));
   const sqlSolvedSet = new Set((sqlProgress?.solved || []).map(String));
+  const verifiedCodingSubs = (codingSubmissions || []).filter((s) => s && s.isVerifiedExecution);
+  const acceptedCodingSubs = verifiedCodingSubs.filter((s) => s.status === 'Accepted');
+  const codingAcceptanceRate =
+    verifiedCodingSubs.length > 0
+      ? clampPct((acceptedCodingSubs.length / verifiedCodingSubs.length) * 100)
+      : null;
 
   // Initialize accumulator map for all 22 canonical subjects
   const subjectStats = new Map();
@@ -563,6 +570,9 @@ export function buildLearningProfile({
   }
   const mockAveragePercent =
     mockCompleted > 0 && mockAvgOutOf10 !== null ? clampPct((mockAvgOutOf10 / 10) * 100) : null;
+  const mockSessionList = Array.isArray(mockProgress?.sessions) ? mockProgress.sessions : [];
+  const mockAiCount = mockSessionList.filter((s) => s?.evaluationSource === 'ai_provider').length;
+  const mockFallbackCount = mockSessionList.filter((s) => s?.evaluationSource === 'rule_based_fallback').length;
 
   return {
     subjects,
@@ -593,6 +603,9 @@ export function buildLearningProfile({
       codingTotal: CODING_CATALOG.length,
       codingSolvedCount: codingSolvedSet.size,
       codingForReviewCount: codingReviewSet.size,
+      codingVerifiedSubmissionsCount: verifiedCodingSubs.length,
+      codingAcceptedSubmissionsCount: acceptedCodingSubs.length,
+      codingAcceptanceRate,
       sqlTotal: SQL_CATALOG.length,
       sqlSolvedCount: sqlSolvedSet.size,
       flashcardsTotal: canonicalFlashcardsData.length,
@@ -603,6 +616,8 @@ export function buildLearningProfile({
       forgottenFlashcardsCount: totalForgottenFlashcards,
       mockCompletedSessions: mockCompleted,
       mockAveragePercent,
+      mockAiCount,
+      mockFallbackCount,
       currentStreak: Number(streak?.currentStreak || 0),
       longestStreak: Number(streak?.longestStreak || 0),
       totalActivities: Number(streak?.totalActivities || 0),
@@ -696,7 +711,11 @@ export function calculateInterviewReadiness(profile) {
       hasEnoughData: enough,
       status: enough ? 'ready' : 'insufficient_data',
       evidenceSummary: enough
-        ? `${totals.codingSolvedCount}/${totals.codingTotal} coding solved${totals.codingForReviewCount > 0 ? ` (${totals.codingForReviewCount} marked for review — 0 solved credit)` : ''}`
+        ? `${totals.codingSolvedCount}/${totals.codingTotal} coding solved${
+            totals.codingAcceptanceRate !== null
+              ? ` • ${totals.codingAcceptanceRate}% verified submit accuracy`
+              : ''
+          }${totals.codingForReviewCount > 0 ? ` (${totals.codingForReviewCount} marked for review — 0 solved credit)` : ''}`
         : `0/${totals.codingTotal} coding problems attempted`,
     });
     if (!enough) {
@@ -749,7 +768,11 @@ export function calculateInterviewReadiness(profile) {
       hasEnoughData: enough,
       status: enough ? 'ready' : 'insufficient_data',
       evidenceSummary: enough
-        ? `${totals.mockCompletedSessions} session(s) • ${rawScore}% average rubric score`
+        ? `${totals.mockCompletedSessions} session(s) • ${rawScore}% average rubric score${
+            totals.mockAiCount > 0 || totals.mockFallbackCount > 0
+              ? ` (${totals.mockAiCount} AI, ${totals.mockFallbackCount} rule-based)`
+              : ''
+          }`
         : '0 mock interview sessions completed',
     });
     if (!enough) {

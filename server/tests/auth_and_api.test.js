@@ -24,6 +24,20 @@ test('Backend Health & Security Test Suite', async (t) => {
         message: 'Missing or invalid Google ID token',
       }
     );
+
+    const prevRender = process.env.RENDER;
+    try {
+      process.env.RENDER = 'true';
+      await assert.rejects(
+        async () => {
+          await verifyGoogleIdToken('mock_dev_token_attacker');
+        },
+        (err) => !err?.googleSub
+      );
+    } finally {
+      if (prevRender === undefined) delete process.env.RENDER;
+      else process.env.RENDER = prevRender;
+    }
   });
 
   await t.test('2. /api/health endpoint returns 200 OK', async () => {
@@ -1188,6 +1202,736 @@ test('Backend Health & Security Test Suite', async (t) => {
       const roleData = await roleRes.json();
       assert.equal(roleData.rolePreparation.role.id, 'java-dev');
       assert.equal(roleData.rolePreparation.companyContext.id, 'google');
+    } finally {
+      server.close();
+    }
+  });
+
+  await t.test('16. Phase 6 AI Mock Interviews: lifecycle, ownership, idempotency, follow-up, analytics & readiness sync', async () => {
+    const app = createApp();
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+    const { port } = server.address();
+
+    try {
+      // A. Auth guard check
+      const unauthStart = await fetch(`http://localhost:${port}/api/interviews/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interviewType: 'technical' }),
+      });
+      assert.equal(unauthStart.status, 401);
+
+      const unauthAnalytics = await fetch(`http://localhost:${port}/api/interviews/analytics`);
+      assert.equal(unauthAnalytics.status, 401);
+
+      // Login Ian & Jane
+      const ianLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_phase6ian' }),
+      });
+      assert.equal(ianLogin.status, 200);
+      const ianCookie = ianLogin.headers.get('set-cookie').split(';')[0];
+
+      const janeLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_phase6jane' }),
+      });
+      assert.equal(janeLogin.status, 200);
+      const janeCookie = janeLogin.headers.get('set-cookie').split(';')[0];
+
+      // B. Validation errors
+      const badTypeRes = await fetch(`http://localhost:${port}/api/interviews/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({ interviewType: 'invalid_type_xyz' }),
+      });
+      assert.equal(badTypeRes.status, 400);
+
+      // C. Start adaptive session (must NOT leak idealAnswer or expectedConcepts on unanswered Q1)
+      const startRes = await fetch(`http://localhost:${port}/api/interviews/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({
+          targetRoleId: 'swe',
+          interviewType: 'technical',
+          difficulty: 'intermediate',
+          questionCount: 4,
+          subject: 'oop',
+          experienceLevel: 'mid',
+        }),
+      });
+      assert.equal(startRes.status, 201);
+      const startData = await startRes.json();
+      assert.equal(startData.success, true);
+      const sessId = startData.session.sessionId;
+      assert.equal(startData.session.status, 'in_progress');
+      assert.equal(startData.session.questions.length, 1);
+      const q1 = startData.session.questions[0];
+      assert.equal(q1.expectedConcepts, undefined);
+      assert.equal(q1.idealAnswer, undefined);
+
+      // D. Ownership isolation: Jane gets 404 reading or answering Ian's session
+      const janeGetRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}`, {
+        headers: { Cookie: janeCookie },
+      });
+      assert.equal(janeGetRes.status, 404);
+
+      const janeAnsRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/answers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: janeCookie },
+        body: JSON.stringify({ questionId: q1.questionId, answerText: 'Unauthorized probe' }),
+      });
+      assert.equal(janeAnsRes.status, 404);
+
+      // E. Empty answerText without skip=true returns 400
+      const emptyAnsRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/answers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({ questionId: q1.questionId, answerText: '   ' }),
+      });
+      assert.equal(emptyAnsRes.status, 400);
+
+      // F. Submit Q1 answer & verify server-side evaluation + next adaptive question (no repeats)
+      const submit1Res = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/answers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({
+          questionId: q1.questionId,
+          answerText:
+            'Polymorphism allows objects to take multiple forms through compile-time method overloading with distinct signatures and runtime method overriding via dynamic dispatch across inheritance.',
+          submissionEventId: 'ev_ian_q1_01',
+        }),
+      });
+      assert.equal(submit1Res.status, 200);
+      const submit1Data = await submit1Res.json();
+      assert.equal(submit1Data.idempotentReplay, false);
+      assert.equal(submit1Data.latestAnswer.evaluation.evaluationSource, 'rule_based_fallback');
+      assert.ok(submit1Data.latestAnswer.evaluation.overallScore > 0);
+      assert.equal(submit1Data.session.questions.length, 2);
+      const q2 = submit1Data.session.questions[1];
+      assert.notEqual(q2.questionId, q1.questionId);
+      assert.equal(q2.expectedConcepts, undefined);
+
+      // G. Duplicate submission with same submissionEventId returns idempotentReplay=true
+      const replayRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/answers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({
+          questionId: q1.questionId,
+          answerText: 'Retried network payload',
+          submissionEventId: 'ev_ian_q1_01',
+        }),
+      });
+      assert.equal(replayRes.status, 200);
+      const replayData = await replayRes.json();
+      assert.equal(replayData.idempotentReplay, true);
+      assert.equal(replayData.session.answers.length, 1);
+
+      // H. Conversational follow-up preserves Q1 original evaluation
+      const origScoreQ1 = submit1Data.latestAnswer.evaluation.overallScore;
+      const followRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/follow-up`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({
+          questionId: q1.questionId,
+          followUpAnswer: 'For example, static methods use compile-time method hiding rather than runtime dynamic dispatch.',
+        }),
+      });
+      assert.equal(followRes.status, 200);
+      const followData = await followRes.json();
+      assert.equal(followData.session.answers[0].evaluation.overallScore, origScoreQ1);
+      assert.ok(followData.followUpFeedback.clarityScore >= 5);
+
+      // I. Skip Q2 cleanly
+      const skipRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/evaluate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({
+          questionId: q2.questionId,
+          skip: true,
+          submissionEventId: 'ev_ian_q2_skip',
+        }),
+      });
+      assert.equal(skipRes.status, 200);
+      const skipData = await skipRes.json();
+      assert.equal(skipData.latestAnswer.skipped, true);
+      assert.equal(skipData.latestAnswer.evaluation.overallScore, 0);
+
+      // J. Pause & Resume session
+      const pauseRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({ status: 'paused' }),
+      });
+      assert.equal(pauseRes.status, 200);
+      assert.equal((await pauseRes.json()).session.status, 'paused');
+
+      const resumeRes = await fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+        body: JSON.stringify({ status: 'in_progress' }),
+      });
+      assert.equal(resumeRes.status, 200);
+      assert.equal((await resumeRes.json()).session.status, 'in_progress');
+
+      // G2. Concurrent duplicate answer request (simulating double-click / simultaneous retry)
+      const q3 = skipData.session.questions[2];
+      assert.ok(q3 && q3.expectedConcepts === undefined && q3.idealAnswer === undefined);
+      const [concAnsA, concAnsB] = await Promise.all([
+        fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/answers`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+          body: JSON.stringify({
+            questionId: q3.questionId,
+            answerText: 'Concurrent answer check for OOP encapsulation and invariants.',
+            submissionEventId: 'ev_ian_q3_conc',
+          }),
+        }),
+        fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/answers`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+          body: JSON.stringify({
+            questionId: q3.questionId,
+            answerText: 'Concurrent answer check for OOP encapsulation and invariants.',
+            submissionEventId: 'ev_ian_q3_conc',
+          }),
+        }),
+      ]);
+      assert.equal(concAnsA.status, 200);
+      assert.equal(concAnsB.status, 200);
+      const [concJsonA, concJsonB] = await Promise.all([concAnsA.json(), concAnsB.json()]);
+      assert.equal(concJsonA.session.answers.length, 3);
+      assert.equal(concJsonB.session.answers.length, 3);
+      assert.ok(concJsonA.idempotentReplay || concJsonB.idempotentReplay);
+
+      // K. Complete session concurrently -> updates mockProgress, StudyActivity & Phase 5 Readiness strictly ONCE
+      const [completeRes1, completeRes2] = await Promise.all([
+        fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+          body: JSON.stringify({ status: 'completed' }),
+        }),
+        fetch(`http://localhost:${port}/api/interviews/sessions/${sessId}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: ianCookie },
+          body: JSON.stringify({ status: 'completed' }),
+        }),
+      ]);
+      assert.equal(completeRes1.status, 200);
+      assert.equal(completeRes2.status, 200);
+      const [completeData1, completeData2] = await Promise.all([
+        completeRes1.json(),
+        completeRes2.json(),
+      ]);
+      assert.equal(completeData1.session.status, 'completed');
+      assert.equal(completeData2.session.status, 'completed');
+      assert.equal(completeData1.mockProgress.completedSessions, 1);
+      assert.equal(completeData2.mockProgress.completedSessions, 1);
+
+      // L. Analytics, StudyActivity single-entry check & Phase 5 Readiness reflect Ian's completed interview cleanly
+      const [analyticsRes, readinessRes, historyRes, learningProfileRes] = await Promise.all([
+        fetch(`http://localhost:${port}/api/interviews/analytics`, { headers: { Cookie: ianCookie } }),
+        fetch(`http://localhost:${port}/api/learning/readiness`, { headers: { Cookie: ianCookie } }),
+        fetch(`http://localhost:${port}/api/interviews/sessions`, { headers: { Cookie: ianCookie } }),
+        fetch(`http://localhost:${port}/api/learning/profile`, { headers: { Cookie: ianCookie } }),
+      ]);
+      assert.equal(analyticsRes.status, 200);
+      assert.equal(readinessRes.status, 200);
+      assert.equal(historyRes.status, 200);
+      assert.equal(learningProfileRes.status, 200);
+
+      const analyticsJson = await analyticsRes.json();
+      assert.equal(analyticsJson.analytics.completedSessions, 1);
+      assert.ok(analyticsJson.analytics.fallbackEvaluatedAnswers >= 3);
+
+      const profileJson = await learningProfileRes.json();
+      assert.equal(profileJson.profile.totals.mockCompletedSessions, 1);
+
+      const readinessJson = await readinessRes.json();
+      const mockCat = readinessJson.readiness.categories.find((c) => c.key === 'mockInterview');
+      assert.equal(mockCat.hasEnoughData, true);
+      assert.ok(mockCat.evidenceSummary.includes('1 session(s)'));
+      assert.ok(mockCat.evidenceSummary.includes('rule-based'));
+
+      const historyJson = await historyRes.json();
+      assert.equal(historyJson.sessions.length, 1);
+      assert.equal(historyJson.sessions[0].sessionId, sessId);
+    } finally {
+      server.close();
+    }
+  });
+
+  await t.test('17. Phase 7 Coding Workspace: public/hidden isolation, sandbox unavailability, verified vs mock submission, interviews & ownership', async () => {
+    const app = createApp();
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+    const { port } = server.address();
+
+    try {
+      // A. Auth guards
+      const [unauthProbs, unauthExec, unauthSubmit] = await Promise.all([
+        fetch(`http://localhost:${port}/api/coding/problems`),
+        fetch(`http://localhost:${port}/api/coding/execute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ problemId: 'code_1', language: 'javascript', sourceCode: 'return 1;' }),
+        }),
+        fetch(`http://localhost:${port}/api/coding/submit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ problemId: 'code_1', language: 'javascript', sourceCode: 'return 1;' }),
+        }),
+      ]);
+      assert.equal(unauthProbs.status, 401);
+      assert.equal(unauthExec.status, 401);
+      assert.equal(unauthSubmit.status, 401);
+
+      // Login Karl & Lena
+      const karlRes = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_phase7karl' }),
+      });
+      const karlCookie = karlRes.headers.get('set-cookie').split(';')[0];
+
+      const lenaRes = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_phase7lena' }),
+      });
+      const lenaCookie = lenaRes.headers.get('set-cookie').split(';')[0];
+
+      // B. Validation errors
+      const badLang = await fetch(`http://localhost:${port}/api/coding/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({ problemId: 'code_1', language: 'rust', sourceCode: 'fn main(){}' }),
+      });
+      assert.equal(badLang.status, 400);
+
+      // C. Problems endpoint returns 12 problems WITHOUT hidden test inputs/expectedOutputs
+      const probsRes = await fetch(`http://localhost:${port}/api/coding/problems`, {
+        headers: { Cookie: karlCookie },
+      });
+      assert.equal(probsRes.status, 200);
+      const probsJson = await probsRes.json();
+      assert.equal(probsJson.problems.length, 12);
+      assert.equal(probsJson.sandboxStatus.available, false);
+      assert.equal(probsJson.problems[0].hiddenTests, undefined);
+
+      // D. Default unavailable execution returns Execution Unavailable honestly & NEVER marks solved
+      const unavailExec = await fetch(`http://localhost:${port}/api/coding/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({
+          problemId: 'code_1',
+          language: 'javascript',
+          sourceCode: 'function solve() { return [0,1]; }',
+          submissionEventId: 'csub_karl_unavail_1',
+        }),
+      });
+      assert.equal(unavailExec.status, 201);
+      const unavailJson = await unavailExec.json();
+      assert.equal(unavailJson.submission.status, 'Execution Unavailable');
+      assert.equal(unavailJson.submission.isVerifiedExecution, false);
+      assert.equal(unavailJson.markedSolved, false);
+      assert.equal(unavailJson.codingProgress.solved.length, 0);
+
+      // E. Mock preview Accepted (isVerifiedExecution=false) MUST NOT count as solved
+      app.locals.codingSandboxRunner = async ({ tests }) => ({
+        executionMode: 'mock_preview',
+        isVerifiedExecution: false,
+        runtimeMs: 5,
+        rawOutputs: tests.map((t) => ({ id: t.id, ok: true, actualOutput: t.expectedOutput, runtimeMs: 2 })),
+      });
+      const mockSub = await fetch(`http://localhost:${port}/api/coding/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({
+          problemId: 'code_1',
+          language: 'javascript',
+          sourceCode: 'function solve() { return [0,1]; }',
+          submissionEventId: 'csub_karl_mock_1',
+        }),
+      });
+      assert.equal(mockSub.status, 201);
+      const mockJson = await mockSub.json();
+      assert.equal(mockJson.submission.status, 'Accepted');
+      assert.equal(mockJson.submission.isVerifiedExecution, false);
+      assert.equal(mockJson.markedSolved, false);
+      assert.equal(mockJson.codingProgress.solved.length, 0);
+
+      // F. Verified sandbox runner: Wrong Answer then Accepted -> marks solved ONCE + idempotency + hidden isolation
+      app.locals.codingSandboxRunner = async ({ tests }) => ({
+        executionMode: 'remote_sandbox',
+        isVerifiedExecution: true,
+        runtimeMs: 11,
+        rawOutputs: tests.map((t) => ({ id: t.id, ok: true, actualOutput: '[9,9]', runtimeMs: 3 })),
+      });
+      const wrongSub = await fetch(`http://localhost:${port}/api/coding/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({
+          problemId: 'code_1',
+          language: 'python',
+          sourceCode: 'def solve(d): return [9,9]',
+          submissionEventId: 'csub_karl_wrong_1',
+        }),
+      });
+      assert.equal(wrongSub.status, 201);
+      const wrongJson = await wrongSub.json();
+      assert.equal(wrongJson.submission.status, 'Wrong Answer');
+      assert.equal(wrongJson.markedSolved, false);
+      assert.equal(wrongJson.submission.hiddenTotal, 2);
+      assert.equal(wrongJson.submission.hiddenPassed, 0);
+      assert.equal(JSON.stringify(wrongJson).includes('-3,4,3,90'), false);
+
+      app.locals.codingSandboxRunner = async ({ tests }) => ({
+        executionMode: 'remote_sandbox',
+        isVerifiedExecution: true,
+        runtimeMs: 9,
+        rawOutputs: tests.map((t) => ({ id: t.id, ok: true, actualOutput: t.expectedOutput, runtimeMs: 2 })),
+      });
+      const accSub = await fetch(`http://localhost:${port}/api/coding/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({
+          problemId: 'code_1',
+          language: 'python',
+          sourceCode: 'def solve(d): return [0,1]',
+          submissionEventId: 'csub_karl_acc_1',
+        }),
+      });
+      assert.equal(accSub.status, 201);
+      const accJson = await accSub.json();
+      assert.equal(accJson.submission.status, 'Accepted');
+      assert.equal(accJson.markedSolved, true);
+      assert.deepEqual(accJson.codingProgress.solved, ['code_1']);
+      assert.ok(accJson.submission.aiReview.cannotOverrideVerdict);
+
+      // Duplicate submissionEventId replay (sequential & concurrent) returns existing record without duplicating
+      const dupSub = await fetch(`http://localhost:${port}/api/coding/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({
+          problemId: 'code_1',
+          language: 'python',
+          sourceCode: 'def solve(d): return [0,1]',
+          submissionEventId: 'csub_karl_acc_1',
+        }),
+      });
+      assert.equal(dupSub.status, 200);
+      assert.equal((await dupSub.json()).idempotentReplay, true);
+
+      const [concSub1, concSub2] = await Promise.all([
+        fetch(`http://localhost:${port}/api/coding/submit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+          body: JSON.stringify({
+            problemId: 'code_2',
+            language: 'javascript',
+            sourceCode: 'function solve({head}) { return [...head].reverse(); }',
+            submissionEventId: 'csub_karl_conc_2',
+          }),
+        }),
+        fetch(`http://localhost:${port}/api/coding/submit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+          body: JSON.stringify({
+            problemId: 'code_2',
+            language: 'javascript',
+            sourceCode: 'function solve({head}) { return [...head].reverse(); }',
+            submissionEventId: 'csub_karl_conc_2',
+          }),
+        }),
+      ]);
+      assert.ok([200, 201].includes(concSub1.status));
+      assert.ok([200, 201].includes(concSub2.status));
+      const [cj1, cj2] = await Promise.all([concSub1.json(), concSub2.json()]);
+      assert.ok(cj1.idempotentReplay || cj2.idempotentReplay, 'Concurrent retry must trigger idempotentReplay cleanly');
+
+      // G. Timed Coding Interview lifecycle, server-authoritative timer & ownership isolation
+      const startIv = await fetch(`http://localhost:${port}/api/coding/interviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({ targetRoleId: 'swe', difficulty: 'easy', problemCount: 2, durationMinutes: 30 }),
+      });
+      assert.equal(startIv.status, 201);
+      const ivData = await startIv.json();
+      const ivId = ivData.session.sessionId;
+      assert.equal(ivData.session.problems.length, 2);
+
+      // Ownership isolation: Lena gets 404 on Karl's coding interview
+      const lenaIv = await fetch(`http://localhost:${port}/api/coding/interviews/${ivId}`, {
+        headers: { Cookie: lenaCookie },
+      });
+      assert.equal(lenaIv.status, 404);
+
+      const firstProbId = ivData.session.problems[0].problemId;
+      // Attempt client timer spoofing (elapsedSeconds: 50000) — server MUST compute authoritative elapsed time instead
+      const ivSubmit = await fetch(`http://localhost:${port}/api/coding/interviews/${ivId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({
+          submitProblemId: firstProbId,
+          submitLanguage: 'javascript',
+          submitCode: 'function solve() { return true; }',
+          elapsedSeconds: 50000,
+        }),
+      });
+      assert.equal(ivSubmit.status, 200);
+      const ivSubmitJson = await ivSubmit.json();
+      assert.ok(ivSubmitJson.session.elapsedSeconds < 60, `Server timer should ignore spoofed 50000 client elapsedSeconds (got ${ivSubmitJson.session.elapsedSeconds})`);
+
+      // Pause then Resume
+      const ivPause = await fetch(`http://localhost:${port}/api/coding/interviews/${ivId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({ status: 'paused', draftProblemId: firstProbId, draftLanguage: 'python', draftCode: 'def solve(d): return d' }),
+      });
+      assert.equal((await ivPause.json()).session.status, 'paused');
+
+      const ivResume = await fetch(`http://localhost:${port}/api/coding/interviews/${ivId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+        body: JSON.stringify({ status: 'in_progress' }),
+      });
+      assert.equal((await ivResume.json()).session.status, 'in_progress');
+
+      // Concurrent completion calls -> strictly 1 updates, second is idempotentReplay=true
+      const [ivDone1, ivDone2] = await Promise.all([
+        fetch(`http://localhost:${port}/api/coding/interviews/${ivId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+          body: JSON.stringify({ status: 'completed', elapsedSeconds: 50000 }),
+        }),
+        fetch(`http://localhost:${port}/api/coding/interviews/${ivId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: karlCookie },
+          body: JSON.stringify({ status: 'completed', elapsedSeconds: 50000 }),
+        }),
+      ]);
+      assert.equal(ivDone1.status, 200);
+      assert.equal(ivDone2.status, 200);
+      const [doneJson1, doneJson2] = await Promise.all([ivDone1.json(), ivDone2.json()]);
+      assert.equal(doneJson1.session.status, 'completed');
+      assert.equal(doneJson2.session.status, 'completed');
+      assert.equal(doneJson1.session.finalScore, 50); // 1 of 2 solved = 50%
+      assert.ok(doneJson1.idempotentReplay || doneJson2.idempotentReplay, 'Concurrent interview completion must trigger idempotentReplay');
+
+      // H. Coding analytics & Phase 5 Readiness integration reflect Karl's verified work cleanly
+      const [cAnalyticsRes, lReadinessRes] = await Promise.all([
+        fetch(`http://localhost:${port}/api/coding/analytics`, { headers: { Cookie: karlCookie } }),
+        fetch(`http://localhost:${port}/api/learning/readiness`, { headers: { Cookie: karlCookie } }),
+      ]);
+      assert.equal(cAnalyticsRes.status, 200);
+      assert.equal(lReadinessRes.status, 200);
+
+      const cAnalytics = (await cAnalyticsRes.json()).analytics;
+      assert.equal(cAnalytics.verifiedSubmissionsCount, 4); // wrong code_1 + acc code_1 + acc code_2 + interview acc
+      assert.equal(cAnalytics.acceptedSubmissionsCount, 3);
+      assert.equal(cAnalytics.completedCodingInterviews, 1);
+
+      const readiness = (await lReadinessRes.json()).readiness;
+      const codingCat = readiness.categories.find((c) => c.key === 'codingDsa');
+      assert.equal(codingCat.hasEnoughData, true);
+      assert.ok(codingCat.evidenceSummary.includes('verified submit accuracy'));
+    } finally {
+      server.close();
+    }
+  });
+
+  await t.test('18. Phase 8 End-to-End Student Journey & Strict Cross-User Isolation Across Sign-Out', async () => {
+    const app = createApp();
+    app.locals.codingSandboxRunner = async ({ tests }) => ({
+      executionMode: 'remote_sandbox',
+      isVerifiedExecution: true,
+      runtimeMs: 8,
+      rawOutputs: tests.map((tItem) => ({
+        id: tItem.id,
+        ok: true,
+        actualOutput: tItem.expectedOutput,
+        runtimeMs: 2,
+      })),
+    });
+
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+    const { port } = server.address();
+
+    try {
+      // 1. Sign in as student Maya
+      const mayaLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_phase8maya' }),
+      });
+      assert.equal(mayaLogin.status, 200);
+      const mayaCookie = mayaLogin.headers.get('set-cookie').split(';')[0];
+
+      // 2. Profile preferences
+      const prefRes = await fetch(`http://localhost:${port}/api/users/me/preferences`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({ dailyGoalTopics: 4, dailyGoalQuestions: 10 }),
+      });
+      assert.equal(prefRes.status, 200);
+
+      // 3. Complete two study guides + bookmark
+      await Promise.all([
+        fetch(`http://localhost:${port}/api/progress/lessons/oop_polymorphism/complete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+          body: JSON.stringify({}),
+        }),
+        fetch(`http://localhost:${port}/api/progress/lessons/dsa_hash-tables/complete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+          body: JSON.stringify({}),
+        }),
+        fetch(`http://localhost:${port}/api/progress/bookmarks`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+          body: JSON.stringify({ contentId: 'oop_polymorphism', type: 'lesson' }),
+        }),
+      ]);
+
+      // 4. Start & submit verified timed MCQ assessment via diagnostic endpoint + canonical grading
+      const diagRes = await fetch(`http://localhost:${port}/api/learning/diagnostic`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({ subjects: ['oop'], difficulty: 'all', questionCount: 5, submissionId: 'e2e_maya_diag_1' }),
+      });
+      assert.equal(diagRes.status, 201);
+      const diagJson = await diagRes.json();
+
+      const quizRes = await fetch(`http://localhost:${port}/api/quizzes/attempts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({
+          quizId: 'e2e_maya_diag_1',
+          sessionId: diagJson.diagnostic.sessionId,
+          submissionId: 'e2e_maya_sub_1',
+          subject: 'OOP',
+          mode: 'timed',
+          totalQuestions: diagJson.diagnostic.questionIds.length,
+          correctAnswers: 0,
+          answers: diagJson.diagnostic.questionIds.map((qid) => ({ questionId: qid, selectedOption: 0 })),
+        }),
+      });
+      assert.equal(quizRes.status, 201);
+
+      // 5. Review 5 flashcards (spaced repetition)
+      for (const cardId of ['fc_1', 'fc_2', 'oop_fc_3', 'fc_4', 'fc_5']) {
+        const fcRes = await fetch(`http://localhost:${port}/api/flashcards/reviews`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+          body: JSON.stringify({ flashcardId: cardId, rating: 'good', clientEventId: `e2e_${cardId}` }),
+        });
+        assert.equal(fcRes.status, 201);
+      }
+
+      // 6. Solve Coding problem via verified sandbox & SQL problem
+      const codeSub = await fetch(`http://localhost:${port}/api/coding/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({
+          problemId: 'code_1',
+          language: 'javascript',
+          sourceCode: 'function solve() { return [0,1]; }',
+          submissionEventId: 'e2e_maya_code_1',
+        }),
+      });
+      assert.equal(codeSub.status, 201);
+      assert.equal((await codeSub.json()).markedSolved, true);
+
+      const sqlRes = await fetch(`http://localhost:${port}/api/progress/sql/sql_1`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({ query: 'SELECT MAX(salary) FROM Employee;' }),
+      });
+      assert.equal(sqlRes.status, 200);
+
+      // 7. Complete AI Mock Interview session
+      const ivStart = await fetch(`http://localhost:${port}/api/interviews/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({ targetRoleId: 'swe', interviewType: 'technical', questionCount: 3, subject: 'oop' }),
+      });
+      const ivSessId = (await ivStart.json()).session.sessionId;
+      const ivGet = await (await fetch(`http://localhost:${port}/api/interviews/sessions/${ivSessId}`, { headers: { Cookie: mayaCookie } })).json();
+      await fetch(`http://localhost:${port}/api/interviews/sessions/${ivSessId}/answers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({
+          questionId: ivGet.session.questions[0].questionId,
+          answerText: 'Method overloading compiles statically via signatures while overriding uses dynamic dispatch in subclasses.',
+          submissionEventId: 'e2e_iv_q1',
+        }),
+      });
+      await fetch(`http://localhost:${port}/api/interviews/sessions/${ivSessId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+        body: JSON.stringify({ status: 'completed' }),
+      });
+
+      // 8. Verify Dashboard + Progress + Learning Hub + Readiness + Recommendations + Study Plan all reflect cross-module progress
+      const [dashRes, progRes, readinessRes, recRes, planRes] = await Promise.all([
+        fetch(`http://localhost:${port}/api/progress/dashboard`, { headers: { Cookie: mayaCookie } }),
+        fetch(`http://localhost:${port}/api/progress`, { headers: { Cookie: mayaCookie } }),
+        fetch(`http://localhost:${port}/api/learning/readiness`, { headers: { Cookie: mayaCookie } }),
+        fetch(`http://localhost:${port}/api/learning/recommendations`, { headers: { Cookie: mayaCookie } }),
+        fetch(`http://localhost:${port}/api/learning/plan`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: mayaCookie },
+          body: JSON.stringify({ durationMinutes: 60 }),
+        }),
+      ]);
+      assert.equal(dashRes.status, 200);
+      assert.equal(progRes.status, 200);
+      assert.equal(readinessRes.status, 200);
+      assert.equal(recRes.status, 200);
+      assert.ok([200, 201].includes(planRes.status));
+
+      const dashJson = await dashRes.json();
+      const progJson = await progRes.json();
+      assert.ok(dashJson.streak.currentStreak >= 1);
+      assert.equal(progJson.progress.completedLessonIds.length, 2);
+      assert.deepEqual(progJson.progress.codingProgress.solved, ['code_1']);
+      assert.deepEqual(progJson.progress.sqlProgress.solved, ['sql_1']);
+
+      const readJson = await readinessRes.json();
+      assert.ok(readJson.readiness.readyCategoriesCount >= 5);
+      assert.ok(readJson.readiness.overallScore >= 10, `Expected real non-inflated score >= 10, got ${readJson.readiness.overallScore}`);
+      assert.ok(readJson.readiness.evidenceNormalizedScore >= 15);
+
+      // 9. Logout & Sign in as User Noah -> assert zero cross-user data leakage
+      await fetch(`http://localhost:${port}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Cookie: mayaCookie },
+      });
+
+      const noahLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_phase8noah' }),
+      });
+      const noahCookie = noahLogin.headers.get('set-cookie').split(';')[0];
+
+      const [noahProg, noahRead] = await Promise.all([
+        (await fetch(`http://localhost:${port}/api/progress`, { headers: { Cookie: noahCookie } })).json(),
+        (await fetch(`http://localhost:${port}/api/learning/readiness`, { headers: { Cookie: noahCookie } })).json(),
+      ]);
+      assert.equal(noahProg.progress.completedLessonIds.length, 0);
+      assert.equal(noahProg.progress.codingProgress.solved.length, 0);
+      assert.equal(noahRead.readiness.overallScore, 0);
+      assert.equal(noahRead.readiness.readyCategoriesCount, 0);
     } finally {
       server.close();
     }

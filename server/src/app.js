@@ -16,6 +16,8 @@ import progressRoutes from './routes/progressRoutes.js';
 import quizRoutes from './routes/quizRoutes.js';
 import flashcardRoutes from './routes/flashcardRoutes.js';
 import learningRoutes from './routes/learningRoutes.js';
+import interviewRoutes from './routes/interviewRoutes.js';
+import codingRoutes from './routes/codingRoutes.js';
 
 export function createApp() {
   const app = express();
@@ -91,6 +93,16 @@ export function createApp() {
   app.use('/api', generalLimiter);
   app.use('/api/auth', authLimiter);
 
+  const interviewLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 180,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { xForwardedForHeader: false },
+    message: { success: false, error: 'Interview API rate limit reached. Please try again shortly.' },
+  });
+  app.use('/api/interviews', interviewLimiter);
+
   // 5. Body and Cookie Parsers
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
@@ -157,6 +169,8 @@ export function createApp() {
         quizzes: '/api/quizzes',
         flashcards: '/api/flashcards',
         learning: '/api/learning',
+        interviews: '/api/interviews',
+        coding: '/api/coding',
       },
     });
   });
@@ -178,6 +192,8 @@ export function createApp() {
   app.use('/api/quizzes', quizRoutes);
   app.use('/api/flashcards', flashcardRoutes);
   app.use('/api/learning', learningRoutes);
+  app.use('/api/interviews', interviewRoutes);
+  app.use('/api/coding', codingRoutes);
 
   // 9. 404 Handlers
   app.use('/api', (req, res) => {

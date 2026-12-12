@@ -4,6 +4,7 @@ import { calculateNextReview, DEFAULT_CARD_SCHEDULE } from '../../../shared/util
 
 const STORAGE_KEYS = {
   THEME: 'interview_hub_theme',
+  AUTH_OWNER_ID: 'interview_hub_auth_owner_id',
   COMPLETED_TOPICS: 'interview_hub_completed',
   BOOKMARKS: 'interview_hub_bookmarks',
   IMPORTANT_TOPICS: 'interview_hub_important',
@@ -19,12 +20,16 @@ const STORAGE_KEYS = {
   PENDING_FLASHCARD_REVIEWS: 'interview_hub_pending_flashcard_reviews',
   ACTIVE_FLASHCARD_SESSION: 'interview_hub_active_flashcard_session',
   MOCK_PROGRESS: 'interview_hub_mock_progress',
+  ACTIVE_INTERVIEW_SESSION: 'interview_hub_active_interview_session',
+  LOCAL_INTERVIEW_SESSIONS: 'interview_hub_local_interview_sessions',
   DAILY_STUDY_PLAN: 'interview_hub_daily_plan',
   CAREER_TARGET: 'interview_hub_career_target',
   STUDY_STREAK: 'interview_hub_streak',
   DAILY_ACTIVITY: 'interview_hub_daily_activity',
   COMPANY_PREP: 'interview_hub_company_prep',
-  PENDING_QUIZ_SUBMISSIONS: 'interview_hub_pending_quiz_submissions'
+  PENDING_QUIZ_SUBMISSIONS: 'interview_hub_pending_quiz_submissions',
+  CODING_DRAFTS: 'interview_hub_coding_drafts',
+  ACTIVE_CODING_INTERVIEW: 'interview_hub_active_coding_interview'
 };
 
 const ACTIVE_ASSESSMENT_SESSION_KEY = 'interview_hub_active_assessment';
@@ -779,6 +784,74 @@ export const saveMockResult = (sessionId, scores, category = 'all') => {
   return progress;
 };
 
+// Phase 6: Local / Offline AI Mock Interview Session Recovery & History
+export const getActiveInterviewSession = () => {
+  return getFromStorage(STORAGE_KEYS.ACTIVE_INTERVIEW_SESSION, null);
+};
+
+export const saveActiveInterviewSession = (sessionState) => {
+  setToStorage(STORAGE_KEYS.ACTIVE_INTERVIEW_SESSION, sessionState);
+};
+
+export const clearActiveInterviewSession = () => {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_INTERVIEW_SESSION);
+    window.dispatchEvent(new Event('interview_storage_updated'));
+  } catch {
+    // ignore
+  }
+};
+
+export const getLocalInterviewHistory = () => {
+  return getFromStorage(STORAGE_KEYS.LOCAL_INTERVIEW_SESSIONS, []);
+};
+
+export const saveLocalInterviewSessionRecord = (sessionRecord) => {
+  if (!sessionRecord?.sessionId) return [];
+  const current = getLocalInterviewHistory().filter(
+    (s) => s.sessionId !== sessionRecord.sessionId
+  );
+  const updated = [sessionRecord, ...current].slice(0, 30);
+  setToStorage(STORAGE_KEYS.LOCAL_INTERVIEW_SESSIONS, updated);
+  return updated;
+};
+
+// Phase 7: Local Coding Drafts & Active Timed Coding Interview
+export const getCodingDraft = (problemId, language) => {
+  const all = getFromStorage(STORAGE_KEYS.CODING_DRAFTS, {});
+  return all?.[problemId]?.[language] ?? null;
+};
+
+export const saveCodingDraft = (problemId, language, code) => {
+  if (!problemId || !language) return;
+  const all = getFromStorage(STORAGE_KEYS.CODING_DRAFTS, {});
+  const next = {
+    ...all,
+    [problemId]: {
+      ...(all[problemId] || {}),
+      [language]: code,
+    },
+  };
+  setToStorage(STORAGE_KEYS.CODING_DRAFTS, next);
+};
+
+export const getActiveCodingInterview = () => {
+  return getFromStorage(STORAGE_KEYS.ACTIVE_CODING_INTERVIEW, null);
+};
+
+export const saveActiveCodingInterview = (session) => {
+  setToStorage(STORAGE_KEYS.ACTIVE_CODING_INTERVIEW, session);
+};
+
+export const clearActiveCodingInterview = () => {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_CODING_INTERVIEW);
+    window.dispatchEvent(new Event('interview_storage_updated'));
+  } catch {
+    // ignore
+  }
+};
+
 // Local Offline Daily Study Plan & Career Target Helpers
 export const getLocalDailyPlan = () => {
   return getFromStorage(STORAGE_KEYS.DAILY_STUDY_PLAN, null);
@@ -817,6 +890,10 @@ export const resetProgress = () => {
   setToStorage(STORAGE_KEYS.PENDING_FLASHCARD_REVIEWS, []);
   clearActiveFlashcardSession();
   setToStorage(STORAGE_KEYS.MOCK_PROGRESS, { completedSessions: 0, answers: {} });
+  clearActiveInterviewSession();
+  setToStorage(STORAGE_KEYS.LOCAL_INTERVIEW_SESSIONS, []);
+  setToStorage(STORAGE_KEYS.CODING_DRAFTS, {});
+  clearActiveCodingInterview();
   setToStorage(STORAGE_KEYS.COMPANY_PREP, {});
   progressApi.resetProgress().catch(() => {});
 };
@@ -981,5 +1058,38 @@ export const resetAllData = () => {
   Object.values(STORAGE_KEYS).forEach(k => {
     localStorage.removeItem(k);
   });
+  localStorage.removeItem(ACTIVE_ASSESSMENT_SESSION_KEY);
+  window.dispatchEvent(new Event('interview_storage_updated'));
+};
+
+export const getAuthOwnerId = () => {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.AUTH_OWNER_ID) || null;
+  } catch {
+    return null;
+  }
+};
+
+export const setAuthOwnerId = (userId) => {
+  try {
+    if (userId) {
+      localStorage.setItem(STORAGE_KEYS.AUTH_OWNER_ID, String(userId));
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.AUTH_OWNER_ID);
+    }
+  } catch {
+    // ignore
+  }
+};
+
+/**
+ * Clears all user-scoped cached progress on logout or account switch while preserving UI theme.
+ */
+export const clearUserScopedStorage = () => {
+  Object.entries(STORAGE_KEYS).forEach(([name, storageKey]) => {
+    if (name === 'THEME') return;
+    localStorage.removeItem(storageKey);
+  });
+  localStorage.removeItem(ACTIVE_ASSESSMENT_SESSION_KEY);
   window.dispatchEvent(new Event('interview_storage_updated'));
 };
