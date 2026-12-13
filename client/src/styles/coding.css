@@ -125,7 +125,7 @@
   font-family: var(--font-mono);
   font-size: 0.82rem;
   line-height: 1.55;
-  color: var(--text-muted);
+  color: var(--text-code-muted, #94a3b8);
   background: rgba(0, 0, 0, 0.22);
   border-right: 1px solid var(--border-color);
   user-select: none;
@@ -143,10 +143,15 @@
   font-family: var(--font-mono);
   font-size: 0.86rem;
   line-height: 1.55;
-  color: var(--text-primary);
+  color: var(--text-code, #f1f5f9);
+  caret-color: var(--text-code, #f1f5f9);
   tab-size: 2;
   white-space: pre;
   overflow: auto;
+}
+
+.coding-textarea::placeholder {
+  color: var(--text-code-muted, #94a3b8);
 }
 
 .coding-textarea:focus {

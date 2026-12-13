@@ -404,6 +404,7 @@ export default function CodingWorkspace({
                           padding: '0.75rem',
                           borderRadius: '10px',
                           background: 'var(--bg-code, #0d1117)',
+                          color: 'var(--text-code, #f1f5f9)',
                           fontSize: '0.8rem',
                           overflowX: 'auto',
                         }}

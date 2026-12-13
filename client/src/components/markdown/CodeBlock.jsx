@@ -34,7 +34,7 @@ export default function CodeBlock({ language, value }) {
         borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
         fontSize: '0.75rem',
         fontFamily: 'var(--font-mono)',
-        color: 'var(--text-muted)'
+        color: 'var(--text-code-muted, #94a3b8)'
       }}>
         <span style={{ textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
           {language || 'code'}
@@ -48,7 +48,7 @@ export default function CodeBlock({ language, value }) {
             padding: '0.2rem 0.6rem',
             borderRadius: '4px',
             background: copied ? 'var(--accent-success-light)' : 'rgba(255, 255, 255, 0.08)',
-            color: copied ? 'var(--accent-success)' : 'var(--text-secondary)',
+            color: copied ? 'var(--accent-success)' : 'var(--text-code, #f1f5f9)',
             fontSize: '0.75rem',
             fontWeight: 600,
             transition: 'all var(--transition-fast)'
@@ -67,7 +67,8 @@ export default function CodeBlock({ language, value }) {
         overflowX: 'auto',
         fontSize: '0.875rem',
         lineHeight: 1.6,
-        fontFamily: 'var(--font-mono)'
+        fontFamily: 'var(--font-mono)',
+        color: 'var(--text-code, #f1f5f9)'
       }}>
         <code>{value}</code>
       </pre>

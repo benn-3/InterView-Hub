@@ -472,7 +472,7 @@ export default function SubjectDetail() {
                         <div style={{
                           fontSize: '0.925rem',
                           lineHeight: '1.65',
-                          color: 'var(--text-primary)',
+                          color: 'var(--text-code, #f1f5f9)',
                           background: 'var(--bg-code)',
                           padding: '1.15rem',
                           borderRadius: 'var(--radius-md)',

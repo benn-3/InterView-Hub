@@ -85,7 +85,7 @@ export default function SQLPracticeCard({
         <pre style={{
           fontSize: '0.825rem',
           fontFamily: 'var(--font-mono)',
-          color: 'var(--text-primary)',
+          color: 'var(--text-code, #f1f5f9)',
           margin: 0,
           whiteSpace: 'pre-wrap'
         }}>
@@ -133,7 +133,8 @@ export default function SQLPracticeCard({
             padding: '1rem',
             background: 'transparent',
             border: 'none',
-            color: 'var(--text-primary)',
+            color: 'var(--text-code, #f1f5f9)',
+            caretColor: 'var(--text-code, #f1f5f9)',
             fontFamily: 'var(--font-mono)',
             fontSize: '0.875rem',
             lineHeight: 1.6,
