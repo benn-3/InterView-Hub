@@ -58,12 +58,22 @@ const setToStorage = (key, value) => {
 
 // Theme Management
 export const getTheme = () => {
-  return localStorage.getItem(STORAGE_KEYS.THEME) || 'dark';
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.THEME);
+    return saved === 'light' || saved === 'dark' ? saved : 'dark';
+  } catch {
+    return 'dark';
+  }
 };
 
 export const setTheme = (theme) => {
-  localStorage.setItem(STORAGE_KEYS.THEME, theme);
-  document.documentElement.setAttribute('data-theme', theme);
+  const normalized = theme === 'light' ? 'light' : 'dark';
+  try {
+    localStorage.setItem(STORAGE_KEYS.THEME, normalized);
+  } catch {
+    // ignore storage errors
+  }
+  document.documentElement.setAttribute('data-theme', normalized);
   window.dispatchEvent(new Event('interview_storage_updated'));
 };
 

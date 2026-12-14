@@ -5,7 +5,8 @@ export default function ProgressBar({
   height = 8,
   color = 'var(--accent-primary)',
   showLabel = false,
-  animated = false
+  animated = false,
+  ariaLabel = 'Progress'
 }) {
   const clamped = Math.min(100, Math.max(0, Math.round(progress)));
 
@@ -34,9 +35,10 @@ export default function ProgressBar({
           position: 'relative'
         }}
         role="progressbar"
+        aria-label={ariaLabel}
         aria-valuenow={clamped}
-        aria-valuemin="0"
-        aria-valuemax="100"
+        aria-valuemin={0}
+        aria-valuemax={100}
       >
         <div
           style={{
@@ -44,8 +46,7 @@ export default function ProgressBar({
             height: '100%',
             background: color,
             borderRadius: 'var(--radius-full)',
-            transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-            boxShadow: clamped > 0 ? `0 0 10px ${color}` : 'none'
+            transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
           }}
         />
       </div>

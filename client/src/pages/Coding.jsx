@@ -1,48 +1,92 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Filter, Code2, ArrowLeft, Terminal, Timer, List } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Code2,
+  ArrowLeft,
+  Terminal,
+  Timer,
+  List,
+  LayoutDashboard,
+  RotateCcw
+} from 'lucide-react';
 import { codingProblemsData } from '../data/codingProblems';
 import { codingApi } from '../services/api';
 import { getCodingProgress, setCodingStatus } from '../utils/storage';
 import { useProgress } from '../hooks/useProgress';
+import EmptyState from '../components/common/EmptyState';
+import CodingDashboardPanel from '../components/practice/CodingDashboardPanel';
 import CodingProblemCard from '../components/practice/CodingProblemCard';
 import CodingWorkspace from '../components/practice/CodingWorkspace';
 import CodingInterviewRunner from '../components/practice/CodingInterviewRunner';
 import '../styles/coding.css';
-import '../styles/interview.css';
 
 export default function CodingPractice() {
-  const [workspaceMode, setWorkspaceMode] = useState('ide'); // ide | interview | list
+  const [searchParams] = useSearchParams();
+  const [workspaceMode, setWorkspaceMode] = useState('dashboard'); // dashboard | ide | interview | list
+  const [activeProblemId, setActiveProblemId] = useState(codingProblemsData[0]?.id || 'code_1');
+
   const [selectedDifficulty, setSelectedDifficulty] = useState('all');
   const [selectedSubject, setSelectedSubject] = useState('all');
+  const [selectedStatus, setSelectedStatus] = useState('all');
+
   const [analytics, setAnalytics] = useState(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState('');
+
   const progress = useProgress();
   const codingProgress = getCodingProgress();
 
-  const refreshAnalytics = () => {
+  const refreshAnalytics = useCallback(() => {
+    setLoadingAnalytics(true);
+    setAnalyticsError('');
     codingApi
       .getAnalytics()
       .then((res) => {
-        if (res?.analytics) setAnalytics(res.analytics);
+        if (res?.analytics) {
+          setAnalytics(res.analytics);
+        }
       })
-      .catch(() => {});
-  };
+      .catch(() => {
+        setAnalyticsError(
+          'Offline or unauthenticated: server submission metrics are unavailable, so local progress is shown.'
+        );
+      })
+      .finally(() => {
+        setLoadingAnalytics(false);
+      });
+  }, []);
 
   useEffect(() => {
     refreshAnalytics();
-  }, []);
+  }, [refreshAnalytics]);
+
+  useEffect(() => {
+    const modeParam = searchParams.get('mode');
+    const problemParam = searchParams.get('problem');
+    if (problemParam && codingProblemsData.some((p) => p.id === problemParam)) {
+      setActiveProblemId(problemParam);
+    }
+    if (modeParam === 'ide' || modeParam === 'interview' || modeParam === 'list' || modeParam === 'dashboard') {
+      setWorkspaceMode(modeParam);
+    } else if (problemParam) {
+      setWorkspaceMode('ide');
+    }
+  }, [searchParams]);
 
   const subjects = useMemo(() => {
-    return Array.from(new Set(codingProblemsData.map((p) => p.subject)));
+    return Array.from(new Set(codingProblemsData.map((p) => p.subject).filter(Boolean))).sort();
   }, []);
 
-  const filteredProblems = useMemo(() => {
+  const filteredCardProblems = useMemo(() => {
     return codingProblemsData.filter((p) => {
       if (selectedDifficulty !== 'all' && p.difficulty !== selectedDifficulty) return false;
       if (selectedSubject !== 'all' && p.subject !== selectedSubject) return false;
+      if (selectedStatus === 'solved' && !codingProgress.solved.includes(p.id)) return false;
+      if (selectedStatus === 'review' && !codingProgress.forReview.includes(p.id)) return false;
+      if (selectedStatus === 'remaining' && codingProgress.solved.includes(p.id)) return false;
       return true;
     });
-  }, [selectedDifficulty, selectedSubject]);
+  }, [selectedDifficulty, selectedSubject, selectedStatus, codingProgress.solved, codingProgress.forReview]);
 
   const handleStatusChange = (problemId, status) => {
     setCodingStatus(problemId, status);
@@ -55,99 +99,114 @@ export default function CodingPractice() {
     progress.refresh();
   };
 
+  const handleOpenProblemInWorkspace = (problemId) => {
+    setActiveProblemId(problemId);
+    setWorkspaceMode('ide');
+  };
+
+  const resetCardFilters = () => {
+    setSelectedSubject('all');
+    setSelectedDifficulty('all');
+    setSelectedStatus('all');
+  };
+
   return (
-    <div className="coding-workspace-page">
+    <div className="cd-page">
       <div>
-        <Link
-          to="/practice"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            color: 'var(--text-secondary)',
-            fontSize: '0.85rem',
-            marginBottom: '0.75rem',
-          }}
-        >
-          <ArrowLeft size={16} /> Back to Practice Hub
+        <Link to="/practice" className="cd-back-link">
+          <ArrowLeft size={16} aria-hidden="true" /> Back to Practice Hub
         </Link>
 
-        <div className="coding-topbar">
-          <div>
-            <h1 style={{ fontSize: '1.85rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-              <Code2 size={26} color="var(--accent-primary)" /> Coding Interview Workspace
+        <header className="page-header">
+          <div className="page-header-meta">
+            <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <Code2 size={26} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} aria-hidden="true" />
+              <span>Coding Interview Workspace</span>
             </h1>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginTop: '0.2rem' }}>
-              Write solutions across Java, Python, JavaScript & C++, validate test cases, and track readiness.
+            <p className="page-subtitle">
+              Solve algorithmic challenges across JavaScript, Python, Java, and C++, inspect test results, and run timed interview rounds.
             </p>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              gap: '1rem',
-              padding: '0.7rem 1.1rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border-color)',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Problems</div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>{codingProblemsData.length}</div>
-            </div>
-            <div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-success)' }}>Solved</div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--accent-success)' }}>
-                {codingProgress.solved.length}
-              </div>
-            </div>
-            <div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-warning)' }}>For Review</div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--accent-warning)' }}>
-                {codingProgress.forReview.length}
-              </div>
-            </div>
+          <div className="cd-header-actions">
+            <span className="cd-pill cd-pill--success">
+              {codingProgress.solved.length}/{codingProblemsData.length} Solved
+            </span>
             {analytics?.acceptanceRate !== null && analytics?.acceptanceRate !== undefined && (
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Verified Accept</div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--accent-primary)' }}>
-                  {analytics.acceptanceRate}%
-                </div>
-              </div>
+              <span className="cd-pill cd-pill--info">
+                {analytics.acceptanceRate}% Verified Accept
+              </span>
             )}
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setWorkspaceMode('ide')}
+            >
+              <Terminal size={15} aria-hidden="true" /> Open Workspace
+            </button>
           </div>
-        </div>
+        </header>
       </div>
 
       {/* Mode Switcher */}
-      <div className="coding-mode-tabs" style={{ width: 'fit-content' }}>
+      <div className="tab-strip" role="tablist" aria-label="Coding practice views">
         <button
           type="button"
-          className={`coding-tab-btn ${workspaceMode === 'ide' ? 'active' : ''}`}
+          role="tab"
+          aria-selected={workspaceMode === 'dashboard'}
+          className={`tab-btn${workspaceMode === 'dashboard' ? ' active' : ''}`}
+          onClick={() => setWorkspaceMode('dashboard')}
+        >
+          <LayoutDashboard size={15} aria-hidden="true" /> Overview &amp; Problems
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={workspaceMode === 'ide'}
+          className={`tab-btn${workspaceMode === 'ide' ? ' active' : ''}`}
           onClick={() => setWorkspaceMode('ide')}
         >
-          <Terminal size={15} /> Coding Workspace
+          <Terminal size={15} aria-hidden="true" /> Coding Workspace
         </button>
+
         <button
           type="button"
-          className={`coding-tab-btn ${workspaceMode === 'interview' ? 'active' : ''}`}
+          role="tab"
+          aria-selected={workspaceMode === 'interview'}
+          className={`tab-btn${workspaceMode === 'interview' ? ' active' : ''}`}
           onClick={() => setWorkspaceMode('interview')}
         >
-          <Timer size={15} /> Timed Coding Interview
+          <Timer size={15} aria-hidden="true" /> Timed Coding Interview
         </button>
+
         <button
           type="button"
-          className={`coding-tab-btn ${workspaceMode === 'list' ? 'active' : ''}`}
+          role="tab"
+          aria-selected={workspaceMode === 'list'}
+          className={`tab-btn${workspaceMode === 'list' ? ' active' : ''}`}
           onClick={() => setWorkspaceMode('list')}
         >
-          <List size={15} /> Problem Cards & Notes
+          <List size={15} aria-hidden="true" /> Problem Cards &amp; Notes
         </button>
       </div>
 
+      {workspaceMode === 'dashboard' && (
+        <CodingDashboardPanel
+          problems={codingProblemsData}
+          solvedIds={codingProgress.solved}
+          forReviewIds={codingProgress.forReview}
+          analytics={analytics}
+          loadingAnalytics={loadingAnalytics}
+          analyticsError={analyticsError}
+          onOpenProblem={handleOpenProblemInWorkspace}
+          onStartInterview={() => setWorkspaceMode('interview')}
+        />
+      )}
+
       {workspaceMode === 'ide' && (
         <CodingWorkspace
+          initialProblemId={activeProblemId}
           solvedIds={codingProgress.solved}
           forReviewIds={codingProgress.forReview}
           onProgressRefresh={() => {
@@ -168,62 +227,90 @@ export default function CodingPractice() {
 
       {workspaceMode === 'list' && (
         <>
-          <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              <Filter size={15} />
-              <span>Filters:</span>
+          <section className="surface-card cd-toolbar" aria-label="Problem cards filters">
+            <div className="cd-filter-grid">
+              <div className="form-field">
+                <label htmlFor="cd-list-subject">Topic / Category</label>
+                <select
+                  id="cd-list-subject"
+                  className="form-select"
+                  value={selectedSubject}
+                  onChange={(e) => setSelectedSubject(e.target.value)}
+                >
+                  <option value="all">All Topics ({subjects.length})</option>
+                  {subjects.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="cd-list-difficulty">Difficulty</label>
+                <select
+                  id="cd-list-difficulty"
+                  className="form-select"
+                  value={selectedDifficulty}
+                  onChange={(e) => setSelectedDifficulty(e.target.value)}
+                >
+                  <option value="all">All Difficulties</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="cd-list-status">Status</label>
+                <select
+                  id="cd-list-status"
+                  className="form-select"
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="remaining">Remaining</option>
+                  <option value="solved">Solved</option>
+                  <option value="review">Marked for Review</option>
+                </select>
+              </div>
             </div>
 
-            <select
-              value={selectedSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
-              style={{
-                padding: '0.4rem 0.8rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.85rem',
-              }}
-            >
-              <option value="all">All Subjects</option>
-              {subjects.map((s) => (
-                <option key={s} value={s}>{s}</option>
+            <div className="cd-toolbar-footer">
+              <span>
+                Showing <strong>{filteredCardProblems.length}</strong> of {codingProblemsData.length} problems
+              </span>
+              <button type="button" className="btn-ghost" onClick={resetCardFilters}>
+                <RotateCcw size={14} aria-hidden="true" /> Reset
+              </button>
+            </div>
+          </section>
+
+          {filteredCardProblems.length === 0 ? (
+            <EmptyState
+              type="content"
+              title="No problem cards match these filters"
+              description="Reset topic, difficulty, or status filters to inspect all coding problem cards and saved notes."
+              actionText="Reset Filters"
+              onAction={resetCardFilters}
+            />
+          ) : (
+            <div>
+              {filteredCardProblems.map((prob) => (
+                <CodingProblemCard
+                  key={prob.id}
+                  problem={prob}
+                  isSolved={codingProgress.solved.includes(prob.id)}
+                  isForReview={codingProgress.forReview.includes(prob.id)}
+                  savedNote={codingProgress.notes ? codingProgress.notes[prob.id] : ''}
+                  onStatusChange={handleStatusChange}
+                  onSaveNote={handleSaveNote}
+                  onOpenWorkspace={handleOpenProblemInWorkspace}
+                />
               ))}
-            </select>
-
-            <select
-              value={selectedDifficulty}
-              onChange={(e) => setSelectedDifficulty(e.target.value)}
-              style={{
-                padding: '0.4rem 0.8rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.85rem',
-              }}
-            >
-              <option value="all">All Difficulties</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-          </div>
-
-          <div>
-            {filteredProblems.map((p) => (
-              <CodingProblemCard
-                key={p.id}
-                problem={p}
-                isSolved={codingProgress.solved.includes(p.id)}
-                isForReview={codingProgress.forReview.includes(p.id)}
-                savedNote={codingProgress.notes ? codingProgress.notes[p.id] : ''}
-                onStatusChange={handleStatusChange}
-                onSaveNote={handleSaveNote}
-              />
-            ))}
-          </div>
+            </div>
+          )}
         </>
       )}
     </div>

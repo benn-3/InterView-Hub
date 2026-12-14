@@ -31,7 +31,7 @@ import {
   Github
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getTheme, setTheme } from '../utils/storage';
+import { useTheme } from '../context/ThemeContext';
 import { CURRICULUM_SUBJECTS } from '../contentRegistry';
 import GoogleLoginModal from '../components/auth/GoogleLoginModal';
 import './LandingPage.css';
@@ -56,17 +56,7 @@ export default function LandingPage() {
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
   const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [theme, setCurrentTheme] = useState(() => getTheme());
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
-
-  const handleToggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setCurrentTheme(nextTheme);
-    setTheme(nextTheme);
-  };
+  const { theme, toggleTheme: handleToggleTheme } = useTheme();
 
   const scrollToSection = (id) => {
     const element = document.getElementById(id);

@@ -1,20 +1,23 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
-import { Menu, Search, Sun, Moon, Sparkles } from 'lucide-react';
-import { getTheme, setTheme } from '../../utils/storage';
+import { Menu, Search, Sun, Moon } from 'lucide-react';
 import UserProfileMenu from '../auth/UserProfileMenu';
 import './Header.css';
 
 const PAGE_TITLES = {
   '/dashboard': 'Dashboard',
+  '/learning': 'Readiness & Plan',
   '/subjects': 'Study Subjects',
   '/questions': 'Interview Q&A Library',
   '/companies': 'Company-Wise Preparation',
   '/search': 'Global Search',
   '/bookmarks': 'Bookmarked Topics',
   '/practice': 'Practice Hub',
-  '/coding': 'Coding Problems',
-  '/sql': 'SQL Playground',
+  '/practice/mcqs': 'MCQ Practice & Assessments',
+  '/mcqs': 'MCQ Practice & Assessments',
+  '/coding': 'Coding Interview Workspace',
+  '/sql': 'SQL Practice Playground',
+  '/sql-practice': 'SQL Practice Playground',
   '/flashcards': 'Concept Flashcards',
   '/mock-interview': 'Mock Interview Simulation',
   '/revision': 'Last-Minute Revision Sheet',
@@ -22,65 +25,70 @@ const PAGE_TITLES = {
   '/settings': 'Preferences & Settings'
 };
 
-export default function Header({ onOpenMobile, onOpenSearch, theme, onToggleTheme }) {
+export default function Header({ mobileOpen, onOpenMobile, onOpenSearch, theme, onToggleTheme }) {
   const location = useLocation();
 
   const getPageTitle = () => {
-    if (location.pathname.startsWith('/topic/')) return 'Study Material';
-    if (location.pathname.startsWith('/subjects/')) return 'Subject Overview';
-    if (location.pathname.startsWith('/companies/')) return 'Company Preparation Kit';
-    return PAGE_TITLES[location.pathname] || 'Interview Preparation';
+    const path = location.pathname;
+    if (path.startsWith('/topic/') || path.startsWith('/topics/') || path.startsWith('/learn/')) {
+      return 'Study Material';
+    }
+    if (path.startsWith('/subjects/')) return 'Subject Overview';
+    if (path.startsWith('/companies/')) return 'Company Preparation Kit';
+    return PAGE_TITLES[path] || 'Interview Hub';
   };
 
   return (
     <header className="header">
       <div className="header-left">
         <button
+          type="button"
           className="mobile-menu-btn"
           onClick={onOpenMobile}
-          aria-label="Open mobile menu"
+          aria-label="Open navigation menu"
+          aria-expanded={Boolean(mobileOpen)}
         >
-          <Menu size={20} />
+          <Menu size={20} aria-hidden="true" />
         </button>
-        <h2 className="header-title">{getPageTitle()}</h2>
+        <span className="header-title">{getPageTitle()}</span>
       </div>
 
       <div className="header-center">
         <button
+          type="button"
           className="search-trigger-btn"
           onClick={onOpenSearch}
-          aria-label="Search topics (Ctrl+K)"
+          aria-label="Search topics, questions, and tags (Ctrl+K)"
         >
-          <div className="search-hint">
-            <Search size={16} />
+          <span className="search-hint">
+            <Search size={15} aria-hidden="true" />
             <span>Search topics, questions, tags...</span>
-          </div>
+          </span>
           <kbd className="kbd-shortcut">Ctrl K</kbd>
         </button>
       </div>
 
       <div className="header-right">
-        {/* Mobile search button */}
         <button
-          className="theme-toggle-btn mobile-only"
+          type="button"
+          className="header-icon-btn mobile-search-btn"
           onClick={onOpenSearch}
-          aria-label="Search"
-          style={{ display: 'none' }}
+          aria-label="Search topics, questions, and tags"
+          title="Search"
         >
-          <Search size={18} />
+          <Search size={18} aria-hidden="true" />
         </button>
 
-        {/* Theme Toggle */}
         <button
-          className="theme-toggle-btn"
+          type="button"
+          className="header-icon-btn theme-toggle-btn"
           onClick={onToggleTheme}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
         >
-          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          {theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
         </button>
 
-        {/* Real User Profile Menu with Google SSO */}
         <UserProfileMenu />
       </div>
     </header>

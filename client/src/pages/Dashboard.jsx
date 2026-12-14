@@ -1,45 +1,325 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Sparkles,
-  ArrowRight,
-  Flame,
-  Trophy,
-  CheckCircle2,
-  BookOpen,
-  Brain,
-  Code2,
-  Database,
-  Layers,
-  MessageSquareCode,
-  Zap,
-  Clock,
-  HelpCircle
-} from 'lucide-react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useProgress } from '../hooks/useProgress';
-import { progressApi } from '../services/api';
-import { getLastStudiedTopic, getRecentTopics, getTodayGoals, getCompletedTopics } from '../utils/storage';
+import {
+  progressApi,
+  learningApi,
+  quizApi,
+  flashcardApi,
+  interviewApi,
+  codingApi,
+} from '../services/api';
+import {
+  getCompletedTopics,
+  getFlashcardSrsMap,
+  getFlashcardLocalLogs,
+  getCodingProgress,
+  getSQLProgress,
+  getMockInterviewProgress,
+  getMCQProgress,
+  getStreakData,
+  getLastStudiedTopic,
+  getRecentTopics,
+  getTodayGoals,
+  getLocalDailyPlan,
+  saveLocalDailyPlan,
+  getLocalCareerTarget,
+  getLocalInterviewHistory,
+} from '../utils/storage';
 import { getAllSubjects, allMarkdownTopics } from '../contentRegistry';
-import { interviewQuestionsData } from '../data/interviewQuestions';
+import { CAREER_ROLES } from '../../../shared/data/curriculumCatalog';
+import {
+  buildLearningProfile,
+  calculateInterviewReadiness,
+  generateRecommendations,
+  generateDailyStudyPlan,
+} from '../../../shared/utils/readinessEngine';
 import { mcqsData } from '../data/mcqs';
 import { codingProblemsData } from '../data/codingProblems';
 import { sqlProblemsData } from '../data/sqlProblems';
 import { flashcardsData } from '../data/flashcards';
-import SubjectCard from '../components/common/SubjectCard';
-import ProgressBar from '../components/common/ProgressBar';
+import WelcomeSection from '../components/dashboard/WelcomeSection';
+import DashboardStats from '../components/dashboard/DashboardStats';
+import DailyPlanWidget from '../components/dashboard/DailyPlanWidget';
+import ContinueLearningWidget from '../components/dashboard/ContinueLearningWidget';
+import QuickPracticeGrid from '../components/dashboard/QuickPracticeGrid';
+import SubjectProgressWidget from '../components/dashboard/SubjectProgressWidget';
+import RecentActivityWidget from '../components/dashboard/RecentActivityWidget';
+import './Dashboard.css';
+
+function formatRoleFocus(planFocusSubject, targetRoleId, subjects) {
+  if (planFocusSubject && planFocusSubject !== 'all') {
+    const matchedSubj = subjects.find((s) => s.slug === planFocusSubject);
+    if (matchedSubj) return matchedSubj.shortTitle || matchedSubj.title;
+  }
+  const matchedRole = CAREER_ROLES.find((r) => r.id === targetRoleId);
+  return matchedRole ? matchedRole.title : 'Technical Interview Prep';
+}
 
 export default function Dashboard() {
   const { user, isAuthenticated } = useAuth();
-  const [cloudStats, setCloudStats] = useState(null);
   const progress = useProgress();
   const subjects = useMemo(() => getAllSubjects(), []);
-  const lastTopic = getLastStudiedTopic();
-  const recentTopics = getRecentTopics();
-  const todayGoals = getTodayGoals(user?.preferences);
-  const completedIds = getCompletedTopics();
 
-  // Dynamic greeting based on current local hour
+  const [loading, setLoading] = useState(true);
+  const [syncError, setSyncError] = useState('');
+  const [isServerSynced, setIsServerSynced] = useState(false);
+
+  const [cloudStats, setCloudStats] = useState(null);
+  const [readiness, setReadiness] = useState(null);
+  const [profileSubjects, setProfileSubjects] = useState([]);
+  const [profileTotals, setProfileTotals] = useState(null);
+  const [serverRecentTopics, setServerRecentTopics] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
+  const [plan, setPlan] = useState(null);
+  const [togglingTaskId, setTogglingTaskId] = useState(null);
+  const [recentFeed, setRecentFeed] = useState([]);
+
+  const loadLocalState = useCallback(() => {
+    const careerTarget = getLocalCareerTarget();
+    const localMcq = getMCQProgress();
+    const localProfile = buildLearningProfile({
+      completedLessonIds: getCompletedTopics(),
+      quizAttempts: [],
+      flashcardSchedules: getFlashcardSrsMap(),
+      codingProgress: getCodingProgress(),
+      sqlProgress: getSQLProgress(),
+      mockProgress: getMockInterviewProgress(),
+      streak: getStreakData(),
+      activities: [],
+      targetRoleId: careerTarget?.roleId || user?.learningProfile?.targetRoleId || 'swe',
+      localMcqAttempted: localMcq?.attempted || {},
+    });
+    const localReadiness = calculateInterviewReadiness(localProfile);
+    const localRecs = generateRecommendations({ profile: localProfile, readiness: localReadiness });
+    const savedPlan = getLocalDailyPlan();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const activePlan =
+      savedPlan && savedPlan.planDate === todayStr
+        ? savedPlan
+        : generateDailyStudyPlan({
+            durationMinutes: 60,
+            profile: localProfile,
+            recommendations: localRecs,
+          });
+
+    setReadiness(localReadiness);
+    setProfileSubjects(localProfile.subjects || []);
+    setProfileTotals(localProfile.totals || null);
+    setRecommendations(localRecs);
+    setPlan(activePlan);
+  }, [user?.learningProfile?.targetRoleId]);
+
+  const loadDashboardData = useCallback(async () => {
+    setLoading(true);
+    setSyncError('');
+
+    if (!isAuthenticated) {
+      setCloudStats(null);
+      setServerRecentTopics([]);
+      setRecentFeed([]);
+      setIsServerSynced(false);
+      loadLocalState();
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const [statsRes, analyticsRes, planRes, recsRes, quizHistRes, fcHistRes, interviewRes, codingIntRes] =
+        await Promise.allSettled([
+          progressApi.getDashboardStats(),
+          learningApi.getAnalytics(),
+          learningApi.getPlan(),
+          learningApi.getRecommendations(),
+          quizApi.getHistory(1, 'all', 3),
+          flashcardApi.getHistory(1, 'all', 3),
+          interviewApi.listSessions(3, 0),
+          codingApi.listInterviews(3, 0),
+        ]);
+
+      let anyServerSuccess = false;
+
+      if (statsRes.status === 'fulfilled' && statsRes.value?.success) {
+        setCloudStats(statsRes.value);
+        anyServerSuccess = true;
+      }
+
+      const analyticsOk = analyticsRes.status === 'fulfilled' && analyticsRes.value?.success;
+      const planOk = planRes.status === 'fulfilled' && planRes.value?.success && planRes.value.plan;
+      const recsOk = recsRes.status === 'fulfilled' && recsRes.value?.success;
+
+      if (!analyticsOk || !planOk || !recsOk) {
+        loadLocalState();
+      }
+
+      if (analyticsOk) {
+        const val = analyticsRes.value;
+        setReadiness(val.readiness || null);
+        setProfileSubjects(val.subjects || []);
+        setProfileTotals(val.totals || null);
+        setServerRecentTopics(val.recentTopics || []);
+        anyServerSuccess = true;
+      }
+
+      if (planOk) {
+        setPlan(planRes.value.plan);
+        saveLocalDailyPlan(planRes.value.plan);
+        anyServerSuccess = true;
+      }
+
+      if (recsOk) {
+        setRecommendations(recsRes.value.recommendations || []);
+        anyServerSuccess = true;
+      }
+
+      // Build unified server-backed recent activity feed without inventing timestamps or scores
+      const feedItems = [];
+      if (analyticsRes.status === 'fulfilled' && Array.isArray(analyticsRes.value?.recentTopics)) {
+        for (const rt of analyticsRes.value.recentTopics.slice(0, 3)) {
+          if (!rt?.studiedAt) continue;
+          feedItems.push({
+            id: `guide-${rt.topicId}-${rt.studiedAt}`,
+            type: 'guide',
+            title: rt.title,
+            subtitle: 'Completed study guide',
+            badge: 'Completed',
+            timestamp: rt.studiedAt,
+            to: `/topic/${rt.topicId}`,
+          });
+        }
+      }
+      if (quizHistRes.status === 'fulfilled' && Array.isArray(quizHistRes.value?.attempts)) {
+        for (const q of quizHistRes.value.attempts) {
+          if (!q?.completedAt) continue;
+          feedItems.push({
+            id: `quiz-${q.id}`,
+            type: 'quiz',
+            title: `${q.subject || 'Mixed'} ${q.isTimed ? 'Timed Quiz' : 'Assessment'}`,
+            subtitle: q.gradingStatus === 'verified' ? 'Server-verified assessment' : 'MCQ quiz attempt',
+            badge: `${Math.round(Number(q.scorePercentage) || 0)}%`,
+            timestamp: q.completedAt,
+            to: '/practice/mcqs?mode=history',
+          });
+        }
+      }
+      if (fcHistRes.status === 'fulfilled' && Array.isArray(fcHistRes.value?.logs)) {
+        for (const fc of fcHistRes.value.logs) {
+          if (!fc?.reviewedAt) continue;
+          feedItems.push({
+            id: `fc-${fc.id || fc.flashcardId}-${fc.reviewedAt}`,
+            type: 'flashcard',
+            title: `${fc.subject || 'General'} Flashcard Review`,
+            subtitle: `Card ${fc.flashcardId}`,
+            badge: String(fc.rating || '').toUpperCase(),
+            timestamp: fc.reviewedAt,
+            to: '/flashcards',
+          });
+        }
+      }
+      if (interviewRes.status === 'fulfilled' && Array.isArray(interviewRes.value?.sessions)) {
+        for (const s of interviewRes.value.sessions) {
+          const ts = s.completedAt || s.updatedAt || s.startedAt;
+          if (!ts) continue;
+          feedItems.push({
+            id: `int-${s.sessionId}`,
+            type: 'interview',
+            title: `${String(s.interviewType || 'technical').replace(/_/g, ' ')} Mock Interview`,
+            subtitle: `Role: ${(s.targetRoleId || 'swe').toUpperCase()} • ${s.status}`,
+            badge: s.status === 'completed' ? `${(Number(s.finalScore) || 0).toFixed(1)}/10` : s.status,
+            timestamp: ts,
+            to: '/mock-interview',
+          });
+        }
+      }
+      if (codingIntRes.status === 'fulfilled' && Array.isArray(codingIntRes.value?.sessions)) {
+        for (const cs of codingIntRes.value.sessions) {
+          const ts = cs.completedAt || cs.updatedAt || cs.startedAt;
+          if (!ts) continue;
+          feedItems.push({
+            id: `code-${cs.sessionId}`,
+            type: 'coding',
+            title: `Timed Coding Interview (${cs.difficulty || 'mixed'})`,
+            subtitle: `Status: ${cs.status}`,
+            badge: cs.status === 'completed' ? `${Math.round(Number(cs.finalScore) || 0)}%` : cs.status,
+            timestamp: ts,
+            to: '/coding',
+          });
+        }
+      }
+
+      setRecentFeed(feedItems);
+
+      if (!anyServerSuccess) {
+        setIsServerSynced(false);
+        setSyncError('Cloud analytics are currently unreachable. Showing local browser progress.');
+      } else if (!analyticsOk || !planOk) {
+        setIsServerSynced(false);
+        setSyncError('Some cloud modules failed to load. Displaying local fallback where needed.');
+      } else {
+        setIsServerSynced(true);
+      }
+    } catch {
+      loadLocalState();
+      setIsServerSynced(false);
+      setSyncError('Cloud analytics are currently unreachable. Showing local browser progress.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated, loadLocalState]);
+
+  useEffect(() => {
+    loadDashboardData();
+  }, [loadDashboardData]);
+
+  const handleToggleTask = async (taskId, currentCompleted) => {
+    const nextCompleted = !currentCompleted;
+    setTogglingTaskId(taskId);
+
+    if (isAuthenticated) {
+      try {
+        const res = await learningApi.updatePlanTask(taskId, nextCompleted);
+        if (res?.success && res.plan) {
+          setPlan(res.plan);
+          saveLocalDailyPlan(res.plan);
+          setTogglingTaskId(null);
+          return;
+        }
+      } catch {
+        // Local optimistic update fallback below
+      }
+    }
+
+    if (plan) {
+      const updatedTasks = (plan.tasks || []).map((t) =>
+        t.taskId === taskId
+          ? {
+              ...t,
+              completed: nextCompleted,
+              completedAt: nextCompleted ? new Date().toISOString() : null,
+              actualMinutes: nextCompleted ? t.estimatedMinutes || 15 : 0,
+            }
+          : t
+      );
+      const completedCount = updatedTasks.filter((t) => t.completed).length;
+      const actualStudyMinutes = updatedTasks.reduce(
+        (sum, t) => sum + (t.completed ? Number(t.actualMinutes) || Number(t.estimatedMinutes) || 0 : 0),
+        0
+      );
+      const updated = {
+        ...plan,
+        tasks: updatedTasks,
+        completedCount,
+        completionPercent: updatedTasks.length > 0 ? Math.round((completedCount / updatedTasks.length) * 100) : 0,
+        actualStudyMinutes,
+      };
+      setPlan(updated);
+      saveLocalDailyPlan(updated);
+    }
+    setTogglingTaskId(null);
+  };
+
+  // Greeting & date
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
     if (hour >= 5 && hour < 12) return 'Good morning';
@@ -47,436 +327,289 @@ export default function Dashboard() {
     return 'Good evening';
   }, []);
 
-  // Natural display name (first name or full display name)
+  const formattedDate = useMemo(
+    () =>
+      new Date().toLocaleDateString(undefined, {
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+      }),
+    []
+  );
+
   const displayName = useMemo(() => {
     if (!user?.name) return '';
     return user.name.split(' ')[0] || user.name;
-  }, [user]);
+  }, [user?.name]);
 
-  // Fetch live cloud statistics and streak from backend when signed in
-  useEffect(() => {
-    let isMounted = true;
-    if (isAuthenticated) {
-      progressApi.getDashboardStats()
-        .then((res) => {
-          if (isMounted && res.success) {
-            setCloudStats(res);
-          }
-        })
-        .catch(() => {});
-    } else {
-      setCloudStats(null);
+  const targetRoleId =
+    user?.learningProfile?.targetRoleId || getLocalCareerTarget()?.roleId || 'swe';
+  const focusLabel = formatRoleFocus(plan?.focusSubject, targetRoleId, subjects);
+
+  // Metrics derived from authoritative server state with safe local fallback
+  const completedIds = getCompletedTopics();
+  const totalTopics = profileTotals?.totalTopics ?? allMarkdownTopics.length;
+  const completedTopicsCount = profileTotals?.completedTopicsCount ?? completedIds.length;
+  const overallPercentage =
+    totalTopics > 0 ? Math.round((completedTopicsCount / totalTopics) * 100) : 0;
+
+  const currentStreak =
+    cloudStats?.streak?.currentStreak ??
+    user?.streak?.currentStreak ??
+    progress.streak?.currentStreak ??
+    0;
+  const longestStreak =
+    cloudStats?.streak?.longestStreak ??
+    user?.streak?.longestStreak ??
+    progress.streak?.longestStreak ??
+    0;
+
+  const todayGoals = getTodayGoals(user?.preferences);
+  const todayActivitiesCount =
+    cloudStats?.todayActivities ??
+    todayGoals.topicsStudied + todayGoals.questionsSolved + todayGoals.mcqsCompleted;
+
+  const verifiedMcqs = profileTotals?.totalVerifiedMcqsAttempted || 0;
+  const verifiedAccuracy = profileTotals?.overallVerifiedMcqAccuracy;
+  const verifiedAttempts = profileTotals?.totalVerifiedAttempts || 0;
+  const assessmentsValue =
+    verifiedAccuracy !== null && verifiedAccuracy !== undefined
+      ? `${verifiedAccuracy}%`
+      : progress.practice.totalMCQsAttempted > 0
+      ? `${progress.practice.mcqAccuracy}%`
+      : '0%';
+  const assessmentsSub =
+    verifiedMcqs > 0
+      ? `${verifiedMcqs} verified MCQs (${verifiedAttempts} quiz${verifiedAttempts === 1 ? '' : 'zes'})`
+      : `${progress.practice.totalMCQsAttempted} local MCQs attempted`;
+
+  const lastTopic = getLastStudiedTopic();
+  const primaryAction = useMemo(() => {
+    if (lastTopic?.id) {
+      return {
+        label: `Resume ${lastTopic.title.slice(0, 26)}${lastTopic.title.length > 26 ? '...' : ''}`,
+        to: `/topic/${lastTopic.id}`,
+      };
     }
-    return () => {
-      isMounted = false;
-    };
-  }, [isAuthenticated, user?.id]);
-
-  // Live streak values: cloud takes priority, fallback to local storage
-  const currentStreak = cloudStats?.streak?.currentStreak ?? user?.streak?.currentStreak ?? progress.streak?.currentStreak ?? 0;
-  const longestStreak = cloudStats?.streak?.longestStreak ?? user?.streak?.longestStreak ?? progress.streak?.longestStreak ?? 0;
-
-  // Quick Practice cards configuration
-  const quickPractice = [
-    {
-      title: 'Interview Q&A',
-      desc: `${interviewQuestionsData.length} model answers across 22 subjects`,
-      icon: HelpCircle,
-      color: '#6366f1',
-      link: '/questions'
-    },
-    {
-      title: `${mcqsData.length} MCQs`,
-      desc: 'Practice & timed conceptual assessments',
-      icon: Brain,
-      color: 'var(--accent-primary)',
-      link: '/practice/mcqs'
-    },
-    {
-      title: `${codingProblemsData.length} Coding Problems`,
-      desc: 'IDE workspace & timed DSA interviews',
-      icon: Code2,
-      color: 'var(--accent-secondary)',
-      link: '/coding'
-    },
-    {
-      title: `${sqlProblemsData.length} SQL Questions`,
-      desc: 'Complex joins, aggregates & CTEs',
-      icon: Database,
-      color: '#3b82f6',
-      link: '/sql'
-    },
-    {
-      title: `${flashcardsData.length} Flashcards`,
-      desc: 'SM-2 spaced-repetition active recall',
-      icon: Layers,
-      color: 'var(--accent-warning)',
-      link: '/flashcards'
-    },
-    {
-      title: 'Mock Interview',
-      desc: 'Adaptive AI & rubric simulation',
-      icon: MessageSquareCode,
-      color: 'var(--accent-important)',
-      link: '/mock-interview'
+    const firstPendingTask = (plan?.tasks || []).find((t) => !t.completed);
+    if (firstPendingTask?.link) {
+      return { label: 'Start Next Plan Task', to: firstPendingTask.link };
     }
-  ];
+    return { label: 'Explore Subjects', to: '/subjects' };
+  }, [lastTopic, plan?.tasks]);
+
+  // Continue Learning list (recent topics + top incomplete recommendations, deduplicated)
+  const continueItems = useMemo(() => {
+    const list = [];
+    const seenIds = new Set();
+    const localRecents = getRecentTopics();
+
+    for (const rt of localRecents.slice(0, 2)) {
+      seenIds.add(rt.id);
+      const isDone = completedIds.includes(rt.id);
+      list.push({
+        key: `recent-${rt.id}`,
+        kind: 'recent',
+        title: rt.title,
+        subject: rt.subject,
+        badge: isDone ? 'Completed' : 'In Progress',
+        meta: 'Recently opened guide',
+        to: `/topic/${rt.id}`,
+      });
+    }
+
+    for (const rec of recommendations) {
+      if (list.length >= 4) break;
+      if (rec.relatedTopicId && seenIds.has(rec.relatedTopicId)) continue;
+      if (rec.relatedTopicId) seenIds.add(rec.relatedTopicId);
+      list.push({
+        key: `rec-${rec.id}`,
+        kind: 'recommended',
+        title: rec.title,
+        subject: rec.subject || 'Recommended',
+        badge: rec.estimatedMinutes ? `${rec.estimatedMinutes} min` : 'Recommended',
+        meta: rec.reason || rec.explanation,
+        to: rec.link || '/learning',
+      });
+    }
+
+    return list.slice(0, 4);
+  }, [completedIds, recommendations]);
+
+  // Subject Progress summary (top 6 active / relevant subjects out of all 22)
+  const topSubjects = useMemo(() => {
+    const source =
+      profileSubjects.length > 0
+        ? profileSubjects.map((s) => ({
+            slug: s.slug,
+            title: s.shortTitle || s.title,
+            completed: s.completedTopics,
+            total: s.totalTopics,
+            percent: s.guideCompletionPercent,
+            lastStudiedAt: s.lastStudiedAt ? new Date(s.lastStudiedAt).getTime() : 0,
+          }))
+        : subjects.map((subj) => {
+            const done = subj.topics.filter((t) => completedIds.includes(t.id)).length;
+            const total = subj.topics.length;
+            return {
+              slug: subj.slug,
+              title: subj.shortTitle || subj.title,
+              completed: done,
+              total,
+              percent: total > 0 ? Math.round((done / total) * 100) : 0,
+              lastStudiedAt: 0,
+            };
+          });
+
+    return [...source]
+      .sort((a, b) => {
+        const aActive = a.completed > 0 && a.percent < 100 ? 0 : 1;
+        const bActive = b.completed > 0 && b.percent < 100 ? 0 : 1;
+        if (aActive !== bActive) return aActive - bActive;
+        if (b.lastStudiedAt !== a.lastStudiedAt) return b.lastStudiedAt - a.lastStudiedAt;
+        return b.percent - a.percent;
+      })
+      .slice(0, 6);
+  }, [profileSubjects, subjects, completedIds]);
+
+  // Merged Recent Activity (strictly real timestamps, never fabricated)
+  const mergedRecentActivity = useMemo(() => {
+    const map = new Map();
+
+    for (const item of recentFeed) {
+      map.set(item.id, item);
+    }
+
+    // Include local browser timestamps (always valid for guests or immediate local feedback)
+    for (const rt of getRecentTopics().slice(0, 3)) {
+      if (!rt?.timestamp) continue;
+      const isDone = completedIds.includes(rt.id);
+      const id = `local-topic-${rt.id}`;
+      if (!serverRecentTopics.some((srt) => srt.topicId === rt.id)) {
+        map.set(id, {
+          id,
+          type: 'guide',
+          title: rt.title,
+          subtitle: isDone ? 'Completed study guide' : 'Viewed study guide',
+          badge: isDone ? 'Done' : null,
+          timestamp: rt.timestamp,
+          to: `/topic/${rt.id}`,
+        });
+      }
+    }
+
+    for (const log of getFlashcardLocalLogs().slice(0, 3)) {
+      if (!log?.reviewedAt) continue;
+      const id = `local-fc-${log.flashcardId}-${log.reviewedAt}`;
+      map.set(id, {
+        id,
+        type: 'flashcard',
+        title: `${log.subject || 'General'} Flashcard Review`,
+        subtitle: `Card ${log.flashcardId}`,
+        badge: String(log.rating || '').toUpperCase(),
+        timestamp: log.reviewedAt,
+        to: '/flashcards',
+      });
+    }
+
+    for (const s of getLocalInterviewHistory().slice(0, 2)) {
+      const ts = s.completedAt || s.updatedAt || s.startedAt;
+      if (!ts) continue;
+      const id = `int-${s.sessionId}`;
+      if (!map.has(id)) {
+        map.set(id, {
+          id,
+          type: 'interview',
+          title: `${String(s.interviewType || 'technical').replace(/_/g, ' ')} Mock Interview`,
+          subtitle: `Local session • ${s.status || 'saved'}`,
+          badge: s.status === 'completed' ? `${(Number(s.finalScore) || 0).toFixed(1)}/10` : s.status,
+          timestamp: ts,
+          to: '/mock-interview',
+        });
+      }
+    }
+
+    return Array.from(map.values())
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, 6);
+  }, [recentFeed, completedIds, serverRecentTopics]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
-      {/* Hero Welcome Bar */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: '2.25rem',
-          background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(6, 182, 212, 0.08) 100%)',
-          border: '1px solid var(--border-glow)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1.5rem'
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem' }}>
-            <span style={{ fontSize: '1.75rem' }}>👋</span>
-            <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>
-              {isAuthenticated && displayName ? `${greeting}, ${displayName}!` : 'Welcome to Interview Hub'}
-            </h1>
-          </div>
-          <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)' }}>
-            Complete {subjects.length}-subject technical interview preparation platform with study notes, Q&A, and practice drills.
-          </p>
-        </div>
+    <div className="page-stack">
+      <WelcomeSection
+        greeting={greeting}
+        displayName={displayName}
+        formattedDate={formattedDate}
+        focusLabel={focusLabel}
+        subjectCount={subjects.length}
+        isServerSynced={isServerSynced}
+        primaryAction={primaryAction}
+      />
 
-        {/* Streaks Widget */}
-        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-          <div style={{
-            padding: '0.85rem 1.25rem',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-            minWidth: '140px'
-          }}>
-            <Flame size={28} color="#f97316" />
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>CURRENT STREAK</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                {currentStreak} {currentStreak === 1 ? 'Day' : 'Days'}
-              </div>
-            </div>
-          </div>
-
-          <div style={{
-            padding: '0.85rem 1.25rem',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-            minWidth: '140px'
-          }}>
-            <Trophy size={28} color="#eab308" />
-            <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>LONGEST STREAK</div>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                {longestStreak} {longestStreak === 1 ? 'Day' : 'Days'}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Row: Overall Progress + Today's Goal + Continue Learning */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-        gap: '1.5rem'
-      }}>
-        {/* Overall Progress Card */}
-        <div className="glass-panel" style={{ padding: '1.5rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Overall Progress</h3>
-            <span style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', fontWeight: 700 }}>
-              Curriculum Mastery
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.75rem' }}>
-            <span style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-              {allMarkdownTopics.length > 0 ? Math.round((completedIds.length / allMarkdownTopics.length) * 100) : 0}%
-            </span>
-            <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-              ({completedIds.length} / {allMarkdownTopics.length} Lessons Completed)
-            </span>
-          </div>
-
-          <ProgressBar
-            progress={allMarkdownTopics.length > 0 ? Math.round((completedIds.length / allMarkdownTopics.length) * 100) : 0}
-            height={10}
-            color="var(--accent-primary)"
-          />
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1.25rem', fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
-            <span>⭐ {progress.bookmarksCount} Bookmarks</span>
-            <span>⚠ {progress.difficultCount} Needs Revision</span>
-          </div>
-        </div>
-
-        {/* Today's Goal */}
-        <div className="glass-panel" style={{ padding: '1.5rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Today's Goal</h3>
-            <span style={{
-              fontSize: '0.75rem',
-              padding: '0.2rem 0.5rem',
-              borderRadius: 'var(--radius-full)',
-              background: 'var(--accent-success-light)',
-              color: 'var(--accent-success)',
-              fontWeight: 700
-            }}>
-              DAILY TARGET
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.25rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Topics Studied</span>
-                <span style={{ fontWeight: 600 }}>{todayGoals.topicsStudied} / {todayGoals.targetTopics}</span>
-              </div>
-              <ProgressBar progress={(todayGoals.topicsStudied / todayGoals.targetTopics) * 100} height={6} color="var(--accent-success)" />
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.25rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Problems Solved</span>
-                <span style={{ fontWeight: 600 }}>{todayGoals.questionsSolved} / {todayGoals.targetQuestions}</span>
-              </div>
-              <ProgressBar progress={(todayGoals.questionsSolved / todayGoals.targetQuestions) * 100} height={6} color="var(--accent-primary)" />
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.25rem' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>MCQs Solved</span>
-                <span style={{ fontWeight: 600 }}>{todayGoals.mcqsCompleted} / {todayGoals.targetMCQs}</span>
-              </div>
-              <ProgressBar progress={(todayGoals.mcqsCompleted / todayGoals.targetMCQs) * 100} height={6} color="var(--accent-violet)" />
-            </div>
-          </div>
-        </div>
-
-        {/* Continue Learning */}
-        <div className="glass-panel" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-              <Clock size={16} color="var(--accent-primary)" />
-              <span style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-                Continue Learning
-              </span>
-            </div>
-
-            {lastTopic ? (
-              <div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', fontWeight: 700 }}>
-                  {lastTopic.subject}
-                </span>
-                <h4 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0.25rem 0' }}>
-                  {lastTopic.title}
-                </h4>
-                <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
-                  Pick up right where you left off.
-                </p>
-              </div>
-            ) : (
-              <div>
-                <h4 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0.25rem 0' }}>
-                  Begin Your Preparation
-                </h4>
-                <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
-                  Explore OOP fundamentals, DBMS, or Cloud Computing.
-                </p>
-              </div>
-            )}
-          </div>
-
-          <Link
-            to={lastTopic ? `/topic/${lastTopic.id}` : '/subjects'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.5rem',
-              padding: '0.65rem 1.25rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--accent-primary)',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: '0.875rem',
-              textDecoration: 'none',
-              marginTop: '1.25rem'
-            }}
+      {syncError && (
+        <div className="status-banner status-banner--warning" role="status">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+          <span style={{ flex: 1 }}>{syncError}</span>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={loadDashboardData}
+            style={{ minHeight: '30px', padding: '0.25rem 0.65rem', fontSize: '0.78rem' }}
           >
-            <span>{lastTopic ? 'Resume Lesson' : 'Explore Subjects'}</span>
-            <ArrowRight size={16} />
-          </Link>
-        </div>
-      </div>
-
-      {/* Quick Practice Hub */}
-      <div>
-        <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1rem' }}>
-          Interactive Practice Drills
-        </h2>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-          gap: '1.25rem'
-        }}>
-          {quickPractice.map((qp, idx) => {
-            const Icon = qp.icon;
-            return (
-              <Link
-                key={idx}
-                to={qp.link}
-                className="glass-panel"
-                style={{
-                  padding: '1.5rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1rem',
-                  textDecoration: 'none',
-                  color: 'inherit',
-                  transition: 'all var(--transition-fast)'
-                }}
-              >
-                <div style={{
-                  padding: '0.75rem',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-tertiary)',
-                  color: qp.color,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}>
-                  <Icon size={24} />
-                </div>
-                <div>
-                  <h4 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.2rem' }}>
-                    {qp.title}
-                  </h4>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    {qp.desc}
-                  </p>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Subject Curriculum Cards */}
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <div>
-            <h2 style={{ fontSize: '1.35rem', fontWeight: 700 }}>Curriculum Library</h2>
-            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-              15 comprehensive technical domains ({allMarkdownTopics.length} Lessons Available)
-            </p>
-          </div>
-          <Link
-            to="/subjects"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              color: 'var(--accent-primary)'
-            }}
-          >
-            <span>View All 15 Subjects</span>
-            <ArrowRight size={15} />
-          </Link>
-        </div>
-
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-          gap: '1.5rem'
-        }}>
-          {subjects.slice(0, 6).map((subj) => {
-            const completedCount = subj.topics.filter(t => completedIds.includes(t.id)).length;
-            const percent = subj.topics.length > 0
-              ? Math.round((completedCount / subj.topics.length) * 100)
-              : 0;
-
-            return (
-              <SubjectCard
-                key={subj.slug}
-                subject={subj}
-                progress={percent}
-                completedCount={completedCount}
-              />
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Recently Studied Topics */}
-      {recentTopics.length > 0 && (
-        <div>
-          <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1rem' }}>
-            Recently Studied
-          </h2>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-            gap: '1rem'
-          }}>
-            {recentTopics.slice(0, 4).map((topic) => (
-              <Link
-                key={topic.id}
-                to={`/topic/${topic.id}`}
-                className="glass-panel"
-                style={{
-                  padding: '1.25rem',
-                  textDecoration: 'none',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between'
-                }}
-              >
-                <div>
-                  <span style={{ fontSize: '0.725rem', fontWeight: 700, color: 'var(--accent-secondary)' }}>
-                    {topic.subject}
-                  </span>
-                  <h4 style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.25rem' }}>
-                    {topic.title}
-                  </h4>
-                </div>
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                  color: 'var(--accent-primary)',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  marginTop: '0.75rem'
-                }}>
-                  <span>Resume</span>
-                  <ArrowRight size={13} />
-                </div>
-              </Link>
-            ))}
-          </div>
+            <RefreshCw size={13} aria-hidden="true" />
+            <span>Retry</span>
+          </button>
         </div>
       )}
+
+      <DashboardStats
+        loading={loading}
+        readiness={readiness}
+        completedTopicsCount={completedTopicsCount}
+        totalTopics={totalTopics}
+        overallPercentage={overallPercentage}
+        currentStreak={currentStreak}
+        longestStreak={longestStreak}
+        assessmentsValue={assessmentsValue}
+        assessmentsSub={assessmentsSub}
+        todayActivitiesCount={todayActivitiesCount}
+        todayTopicsCount={todayGoals.topicsStudied}
+        targetTopics={todayGoals.targetTopics}
+      />
+
+      <div className="dash-split-main">
+        <DailyPlanWidget
+          loading={loading}
+          plan={plan}
+          togglingTaskId={togglingTaskId}
+          onToggleTask={handleToggleTask}
+        />
+
+        <ContinueLearningWidget
+          items={continueItems}
+          loading={loading}
+        />
+      </div>
+
+      <QuickPracticeGrid
+        mcqsCount={mcqsData.length}
+        flashcardsCount={flashcardsData.length}
+        codingCount={codingProblemsData.length}
+        sqlCount={sqlProblemsData.length}
+      />
+
+      <div className="dash-split-equal">
+        <SubjectProgressWidget
+          subjects={topSubjects}
+          totalSubjectsCount={subjects.length}
+          loading={loading}
+        />
+
+        <RecentActivityWidget
+          activities={mergedRecentActivity}
+          loading={loading}
+        />
+      </div>
     </div>
   );
 }

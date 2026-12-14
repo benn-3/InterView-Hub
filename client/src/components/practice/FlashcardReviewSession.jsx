@@ -1,26 +1,30 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
-  Pause,
   CheckCircle2,
+  Pause,
   ArrowLeft,
-  RotateCcw,
-  Layers,
-  Award,
-  Clock,
-  WifiOff,
-  ShieldCheck,
-  Keyboard
+  ArrowRight,
+  CloudOff,
+  Sparkles,
+  BookOpen
 } from 'lucide-react';
+import { formatIntervalLabel, VALID_RATINGS } from '../../../../shared/utils/spacedRepetition.js';
 import { flashcardApi } from '../../services/api';
 import {
-  recordLocalFlashcardReview,
+  clearActiveFlashcardSession,
   generateFlashcardEventId,
-  saveActiveFlashcardSession,
-  clearActiveFlashcardSession
+  recordLocalFlashcardReview,
+  saveActiveFlashcardSession
 } from '../../utils/storage';
-import { formatIntervalLabel } from '../../../../shared/utils/spacedRepetition';
-import Flashcard from './Flashcard';
 import ProgressBar from '../common/ProgressBar';
+import Flashcard from './Flashcard';
+
+const RATING_PILL = {
+  again: { label: 'Again', className: 'fc-pill--danger' },
+  hard: { label: 'Hard', className: 'fc-pill--warning' },
+  good: { label: 'Good', className: 'fc-pill--info' },
+  easy: { label: 'Easy', className: 'fc-pill--success' }
+};
 
 export default function FlashcardReviewSession({
   initialSession,
@@ -30,420 +34,436 @@ export default function FlashcardReviewSession({
   onReviewRecorded,
   onExit
 }) {
-  const [cards, setCards] = useState(initialSession?.cards || []);
-  const [sessionId] = useState(
-    initialSession?.sessionId || `fcs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const queue = useMemo(() => {
+    const ids = Array.isArray(initialSession?.cardIds) ? initialSession.cardIds : [];
+    return ids.map((id) => cardsById.get(id)).filter(Boolean);
+  }, [initialSession?.cardIds, cardsById]);
+
+  const [completedIds, setCompletedIds] = useState(() =>
+    Array.isArray(initialSession?.completedIds) ? initialSession.completedIds : []
   );
-  const [currentIndex, setCurrentIndex] = useState(initialSession?.currentIndex || 0);
-  const [completedIds, setCompletedIds] = useState(initialSession?.completedCardIds || []);
-  const [ratingsSummary, setRatingsSummary] = useState(
-    initialSession?.ratingsSummary || { again: 0, hard: 0, good: 0, easy: 0 }
-  );
-  const [sessionHistory, setSessionHistory] = useState([]);
+
+  const [currentIndex, setCurrentIndex] = useState(() => {
+    const raw = Number(initialSession?.currentIndex || 0);
+    if (queue.length === 0) return 0;
+    const clamped = Math.min(Math.max(raw, 0), queue.length - 1);
+    if (!completedIds.includes(queue[clamped]?.id)) return clamped;
+    const firstUncompleted = queue.findIndex((c) => !completedIds.includes(c.id));
+    return firstUncompleted >= 0 ? firstUncompleted : clamped;
+  });
+
   const [flipped, setFlipped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [completed, setCompleted] = useState(false);
-  const [localSchedules, setLocalSchedules] = useState(schedulesMap || {});
   const [offlineQueuedCount, setOfflineQueuedCount] = useState(0);
+  const [sessionFinished, setSessionFinished] = useState(() =>
+    queue.length > 0 && (initialSession?.completedIds?.length || 0) >= queue.length
+  );
+  const [sessionLogs, setSessionLogs] = useState([]);
+  const [statusError, setStatusError] = useState('');
 
-  const submittingRef = useRef(false);
-
-  // Build ordered cards list on resume if cards array wasn't pre-populated
-  useEffect(() => {
-    if ((!cards || cards.length === 0) && initialSession?.cardIds?.length && cardsById) {
-      const resolved = initialSession.cardIds.map((id) => cardsById[id]).filter(Boolean);
-      setCards(resolved);
-    }
-  }, [cards, initialSession, cardsById]);
-
-  useEffect(() => {
-    setLocalSchedules((prev) => ({ ...(schedulesMap || {}), ...prev }));
-  }, [schedulesMap]);
-
-  const currentCard = cards[currentIndex] || null;
-  const totalCount = cards.length;
+  const activeCard = queue[currentIndex] || null;
   const completedCount = completedIds.length;
-  const remainingCount = Math.max(0, totalCount - completedCount);
+  const totalCount = queue.length;
+  const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 100;
+  const alreadyRatedInSession = activeCard ? completedIds.includes(activeCard.id) : false;
 
-  const persistProgress = useCallback(
-    (nextIndex, nextCompleted, nextRatings, status = 'in_progress') => {
-      saveActiveFlashcardSession({
-        sessionId,
-        subject: initialSession?.subject || 'all',
-        topicId: initialSession?.topicId || 'all',
-        mode: initialSession?.mode || 'due',
-        cardIds: cards.map((c) => c.id),
-        completedCardIds: nextCompleted,
-        currentIndex: nextIndex,
-        ratingsSummary: nextRatings,
-        status,
-        updatedAt: new Date().toISOString()
-      });
+  const findNextUncompletedIndex = useCallback(
+    (fromIndex, nextCompleted) => {
+      for (let i = fromIndex + 1; i < queue.length; i += 1) {
+        if (!nextCompleted.includes(queue[i].id)) return i;
+      }
+      for (let i = 0; i < queue.length; i += 1) {
+        if (!nextCompleted.includes(queue[i].id)) return i;
+      }
+      return fromIndex;
     },
-    [cards, initialSession?.mode, initialSession?.subject, initialSession?.topicId, sessionId]
+    [queue]
   );
 
-  const handlePauseSession = async () => {
-    persistProgress(currentIndex, completedIds, ratingsSummary, 'paused');
-    if (isAuthenticated) {
-      flashcardApi
-        .updateSession(sessionId, {
-          status: 'paused',
-          currentIndex,
-          completedCardIds: completedIds
-        })
-        .catch(() => {});
-    }
-    if (onExit) onExit('paused');
-  };
+  const persistSessionSnapshot = useCallback(
+    async (nextIndex, nextCompleted, status = 'active') => {
+      if (!initialSession?.sessionId) return;
+      const snapshot = {
+        ...initialSession,
+        currentIndex: nextIndex,
+        completedIds: nextCompleted,
+        status,
+        updatedAt: new Date().toISOString()
+      };
+      if (status === 'completed') {
+        clearActiveFlashcardSession();
+      } else {
+        saveActiveFlashcardSession(snapshot);
+      }
+      if (isAuthenticated) {
+        try {
+          await flashcardApi.updateSession(initialSession.sessionId, {
+            currentIndex: nextIndex,
+            completedIds: nextCompleted,
+            status
+          });
+        } catch {
+          // Local snapshot remains preserved when offline
+        }
+      }
+    },
+    [initialSession, isAuthenticated]
+  );
 
-  const handleRateCard = useCallback(
-    async (card, rating) => {
-      if (!card || submittingRef.current) return;
-      submittingRef.current = true;
+  const handleRate = useCallback(
+    async (rating) => {
+      if (!activeCard || submitting || sessionFinished || alreadyRatedInSession) return;
+      if (!VALID_RATINGS.includes(rating)) return;
+
       setSubmitting(true);
-
+      setStatusError('');
       const clientEventId = generateFlashcardEventId();
       const reviewedAt = new Date().toISOString();
       let serverReview = null;
+      let synced = false;
 
       if (isAuthenticated) {
         try {
           const res = await flashcardApi.submitReview({
-            flashcardId: card.id,
+            flashcardId: activeCard.id,
             rating,
             clientEventId,
-            sessionId
+            sessionId: initialSession?.sessionId || null
           });
-          if (res?.success && res.review) {
-            serverReview = { ...res.review, syncStatus: 'verified' };
+          if (res?.review) {
+            serverReview = res.review;
+            synced = true;
           }
         } catch {
-          // Network unreachable or expired: fall back cleanly to queued offline local SM-2
+          setOfflineQueuedCount((c) => c + 1);
+          setStatusError('Saved offline. Your review will synchronize once your connection is restored.');
         }
       }
 
-      const updatedSchedule = recordLocalFlashcardReview(card, rating, {
-        queueForCloud: true,
+      const localSaved = recordLocalFlashcardReview(activeCard, rating, {
+        queueForCloud: isAuthenticated && !synced,
         serverReview,
         clientEventId,
         reviewedAt
       });
 
-      if (!serverReview) {
-        setOfflineQueuedCount((c) => c + 1);
-      }
+      const nextIntervalDays =
+        serverReview?.intervalDays ?? localSaved?.intervalDays ?? 1;
 
-      setLocalSchedules((prev) => ({
+      setSessionLogs((prev) => [
         ...prev,
-        [card.id]: updatedSchedule
-      }));
-
-      const nextCompleted = completedIds.includes(card.id)
-        ? completedIds
-        : [...completedIds, card.id];
-      const nextRatings = {
-        ...ratingsSummary,
-        [rating]: (ratingsSummary[rating] || 0) + 1
-      };
-
-      setCompletedIds(nextCompleted);
-      setRatingsSummary(nextRatings);
-      setSessionHistory((prev) => [
         {
-          flashcardId: card.id,
-          front: card.front,
-          subject: card.subject,
+          flashcardId: activeCard.id,
+          question: activeCard.question,
+          subject: activeCard.subject,
           rating,
-          intervalDays: updatedSchedule?.intervalDays || 1,
-          easeFactor: updatedSchedule?.easeFactor || 2.5,
-          syncStatus: serverReview ? 'verified' : 'pending'
-        },
-        ...prev
+          intervalDays: nextIntervalDays,
+          synced
+        }
       ]);
 
-      const nextIndex = currentIndex + 1;
-      if (nextIndex >= cards.length) {
-        clearActiveFlashcardSession();
-        setCompleted(true);
-        if (isAuthenticated) {
-          flashcardApi
-            .updateSession(sessionId, {
-              status: 'completed',
-              currentIndex: cards.length - 1,
-              completedCardIds: nextCompleted
-            })
-            .catch(() => {});
-        }
+      const nextCompleted = completedIds.includes(activeCard.id)
+        ? completedIds
+        : [...completedIds, activeCard.id];
+      setCompletedIds(nextCompleted);
+
+      const allDone = nextCompleted.length >= queue.length;
+      if (allDone) {
+        await persistSessionSnapshot(currentIndex, nextCompleted, 'completed');
+        setSessionFinished(true);
       } else {
-        setCurrentIndex(nextIndex);
+        const nextIdx = findNextUncompletedIndex(currentIndex, nextCompleted);
+        setCurrentIndex(nextIdx);
         setFlipped(false);
-        persistProgress(nextIndex, nextCompleted, nextRatings, 'in_progress');
+        await persistSessionSnapshot(nextIdx, nextCompleted, 'active');
       }
 
-      if (onReviewRecorded) {
-        onReviewRecorded();
-      }
-
-      submittingRef.current = false;
+      onReviewRecorded?.();
       setSubmitting(false);
     },
     [
-      cards.length,
+      activeCard,
+      alreadyRatedInSession,
       completedIds,
       currentIndex,
+      findNextUncompletedIndex,
+      initialSession?.sessionId,
       isAuthenticated,
       onReviewRecorded,
-      persistProgress,
-      ratingsSummary,
-      sessionId
+      persistSessionSnapshot,
+      queue.length,
+      sessionFinished,
+      submitting
     ]
   );
 
-  // Keyboard shortcuts during active review: Space/Enter flip, 1-4 rate after reveal
+  const handlePauseAndSave = async () => {
+    await persistSessionSnapshot(currentIndex, completedIds, 'paused');
+    onExit?.('dashboard', { paused: true });
+  };
+
   useEffect(() => {
-    if (completed || !currentCard) return undefined;
-    const onKeyDown = (e) => {
-      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if (sessionFinished || !activeCard) return undefined;
+
+    const handleKeyDown = (e) => {
+      const target = e.target;
+      if (target && target.closest('input, textarea, select')) return;
 
       if (e.key === ' ' || e.key === 'Enter') {
+        if (target && target.closest('button, a')) return;
         e.preventDefault();
         setFlipped((prev) => !prev);
-      } else if (flipped && !submitting) {
-        const keyMap = { '1': 'again', '2': 'hard', '3': 'good', '4': 'easy' };
-        if (keyMap[e.key]) {
+        return;
+      }
+
+      if (flipped && !submitting && !alreadyRatedInSession) {
+        const map = { '1': 'again', '2': 'hard', '3': 'good', '4': 'easy' };
+        if (map[e.key]) {
           e.preventDefault();
-          handleRateCard(currentCard, keyMap[e.key]);
+          handleRate(map[e.key]);
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [completed, currentCard, flipped, submitting, handleRateCard]);
 
-  if (cards.length === 0) {
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeCard, alreadyRatedInSession, flipped, handleRate, sessionFinished, submitting]);
+
+  if (queue.length === 0) {
     return (
-      <div className="glass-panel" style={{ padding: '2.5rem', textAlign: 'center', maxWidth: '640px', margin: '0 auto' }}>
-        <CheckCircle2 size={42} color="var(--accent-success)" style={{ marginBottom: '0.75rem' }} />
-        <h2 style={{ fontSize: '1.4rem', fontWeight: 800, marginBottom: '0.5rem' }}>All Caught Up!</h2>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.925rem', marginBottom: '1.5rem' }}>
-          No cards match this review filter right now. Browse decks or relax filters to study additional cards.
-        </p>
-        <button
-          type="button"
-          onClick={() => onExit && onExit('empty')}
-          style={{
-            padding: '0.6rem 1.25rem',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--accent-primary)',
-            color: '#ffffff',
-            border: 'none',
-            fontWeight: 700,
-            cursor: 'pointer'
-          }}
-        >
-          Back to Revision Dashboard
-        </button>
+      <div className="fc-session-wrap">
+        <div className="surface-card fc-complete-card">
+          <div className="fc-complete-hero">
+            <div className="fc-complete-icon">
+              <CheckCircle2 size={24} />
+            </div>
+            <div>
+              <h2 className="fc-section-title">All Caught Up</h2>
+              <p className="fc-section-subtitle">
+                No cards currently match this review queue filter. Try switching queue mode to Full Subject Deck or pick another subject.
+              </p>
+            </div>
+          </div>
+          <div className="fc-complete-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => onExit?.('dashboard')}
+            >
+              Back to Revision Dashboard
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onExit?.('browse')}
+            >
+              Browse Flashcards
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
-  // ==================== SESSION COMPLETE SUMMARY ====================
-  if (completed) {
-    const totalReviewed = Object.values(ratingsSummary).reduce((a, b) => a + b, 0);
-    const positiveCount = (ratingsSummary.good || 0) + (ratingsSummary.easy || 0);
-    const retentionPct = totalReviewed > 0 ? Math.round((positiveCount / totalReviewed) * 100) : 0;
+  if (sessionFinished) {
+    const ratingSummary = sessionLogs.reduce(
+      (acc, entry) => {
+        acc[entry.rating] = (acc[entry.rating] || 0) + 1;
+        return acc;
+      },
+      { again: 0, hard: 0, good: 0, easy: 0 }
+    );
+    const strongRecallCount = ratingSummary.good + ratingSummary.easy;
+    const strongRecallPct =
+      sessionLogs.length > 0 ? Math.round((strongRecallCount / sessionLogs.length) * 100) : 0;
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', maxWidth: '820px', margin: '0 auto', width: '100%' }}>
-        <div className="glass-panel" style={{ padding: '2rem', borderTop: '4px solid var(--accent-success)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+      <div className="fc-session-wrap">
+        <div className="surface-card fc-complete-card">
+          <div className="fc-complete-hero">
+            <div className="fc-complete-icon">
+              <CheckCircle2 size={24} />
+            </div>
             <div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-success)', marginBottom: '0.35rem' }}>
-                <Award size={15} /> REVIEW SESSION COMPLETE
-              </div>
-              <h2 style={{ fontSize: '1.65rem', fontWeight: 800, margin: 0 }}>
-                Reviewed {totalReviewed} Flashcard{totalReviewed !== 1 ? 's' : ''}
-              </h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: '0.25rem 0 0 0' }}>
-                SM-2 intervals have been recalculated and scheduled for your future revisions.
+              <h2 className="fc-section-title">Review Session Complete</h2>
+              <p className="fc-section-subtitle">
+                All {totalCount} card{totalCount === 1 ? '' : 's'} in this queue have updated SM-2 intervals.
               </p>
             </div>
+          </div>
 
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '2.25rem', fontWeight: 900, color: 'var(--accent-success)', lineHeight: 1 }}>
-                {retentionPct}%
-              </div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                Strong Recall (Good + Easy)
-              </div>
+          <div className="fc-stats-grid">
+            <div className="fc-kpi-tile">
+              <span className="kpi-label">Reviewed</span>
+              <span className="kpi-value">{sessionLogs.length}</span>
+              <span className="kpi-sub">Cards rated in session</span>
+            </div>
+            <div className="fc-kpi-tile">
+              <span className="kpi-label">Strong Recall</span>
+              <span className="kpi-value">{strongRecallPct}%</span>
+              <span className="kpi-sub">Good or Easy responses</span>
+            </div>
+            <div className="fc-kpi-tile">
+              <span className="kpi-label">Need Follow-up</span>
+              <span className="kpi-value">{ratingSummary.again + ratingSummary.hard}</span>
+              <span className="kpi-sub">{ratingSummary.again} again · {ratingSummary.hard} hard</span>
             </div>
           </div>
 
           {offlineQueuedCount > 0 && (
-            <div style={{
-              padding: '0.7rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.35)',
-              color: 'var(--accent-warning)',
-              fontSize: '0.825rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              marginBottom: '1.25rem'
-            }}>
-              <WifiOff size={15} />
+            <div className="status-banner status-banner--warning">
+              <CloudOff size={18} style={{ flexShrink: 0 }} />
               <span>
-                {offlineQueuedCount} review{offlineQueuedCount > 1 ? 's were' : ' was'} saved locally (pending cloud sync). Sign in or reconnect to sync with the server.
+                {offlineQueuedCount} review{offlineQueuedCount === 1 ? '' : 's'} saved locally while offline and queued for synchronization.
               </span>
             </div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem' }}>
-            {[
-              { label: 'Again', val: ratingsSummary.again || 0, color: 'var(--accent-danger)' },
-              { label: 'Hard', val: ratingsSummary.hard || 0, color: 'var(--accent-warning)' },
-              { label: 'Good', val: ratingsSummary.good || 0, color: '#3b82f6' },
-              { label: 'Easy', val: ratingsSummary.easy || 0, color: 'var(--accent-success)' }
-            ].map((item) => (
-              <div key={item.label} style={{ padding: '0.85rem', borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)' }}>
-                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: item.color }}>{item.label.toUpperCase()}</div>
-                <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>{item.val}</div>
+          {sessionLogs.length > 0 && (
+            <div>
+              <h3 className="fc-mastery-title" style={{ marginBottom: 'var(--space-3)' }}>
+                Session Breakdown
+              </h3>
+              <div className="fc-log-list">
+                {sessionLogs.map((log, idx) => {
+                  const pill = RATING_PILL[log.rating] || RATING_PILL.good;
+                  return (
+                    <div key={`${log.flashcardId}-${idx}`} className="fc-log-row">
+                      <span className="fc-log-question">{log.question}</span>
+                      <div className="fc-log-meta">
+                        <span className={`fc-pill ${pill.className}`}>{pill.label}</span>
+                        <span>Next: {formatIntervalLabel(log.intervalDays)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+            </div>
+          )}
 
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div className="fc-complete-actions">
             <button
               type="button"
-              onClick={() => onExit && onExit('completed')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                padding: '0.65rem 1.25rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--accent-primary)',
-                color: '#ffffff',
-                border: 'none',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
+              className="btn-primary"
+              onClick={() => onExit?.('dashboard')}
             >
-              <ArrowLeft size={15} />
-              <span>Return to Dashboard</span>
+              <Sparkles size={16} /> Return to Dashboard
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onExit?.('browse', { filter: ratingSummary.again > 0 ? 'forgotten' : 'all' })}
+            >
+              <BookOpen size={16} />
+              {ratingSummary.again > 0 ? 'Browse Forgotten Cards' : 'Browse Full Deck'}
             </button>
           </div>
         </div>
-
-        {/* Session Card Outcomes Log */}
-        {sessionHistory.length > 0 && (
-          <div className="glass-panel" style={{ padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '0.9rem' }}>
-              Cards Scheduled in This Session
-            </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              {sessionHistory.map((item, idx) => (
-                <div
-                  key={`${item.flashcardId}_${idx}`}
-                  style={{
-                    padding: '0.75rem 1rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-tertiary)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '0.75rem',
-                    flexWrap: 'wrap'
-                  }}
-                >
-                  <div style={{ flex: '1 1 260px' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{item.subject}</div>
-                    <div style={{ fontSize: '0.875rem', fontWeight: 600 }}>{item.front}</div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', fontSize: '0.78rem', fontWeight: 700 }}>
-                    <span style={{ textTransform: 'uppercase' }}>{item.rating}</span>
-                    <span style={{ color: 'var(--text-secondary)' }}>Next: {formatIntervalLabel(item.intervalDays)}</span>
-                    {item.syncStatus === 'verified' ? (
-                      <ShieldCheck size={14} color="var(--accent-success)" title="Server-verified" />
-                    ) : (
-                      <WifiOff size={14} color="var(--accent-warning)" title="Saved locally (pending sync)" />
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     );
   }
 
-  // ==================== ACTIVE REVIEW SESSION ====================
-  const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '820px', margin: '0 auto', width: '100%' }}>
-      {/* Top Session Control Strip */}
-      <div className="glass-panel" style={{ padding: '1rem 1.35rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <Layers size={18} color="var(--accent-primary)" />
-            <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>
-              Card {Math.min(currentIndex + 1, totalCount)} of {totalCount}
+    <div className="fc-session-wrap">
+      <div className="surface-card fc-session-header">
+        <div className="fc-session-top">
+          <div className="fc-session-meta">
+            <span className="fc-pill fc-pill--info">
+              {initialSession?.mode === 'due_only'
+                ? 'Due & Overdue'
+                : initialSession?.mode === 'forgotten'
+                  ? 'Forgotten Deck'
+                  : initialSession?.mode === 'all'
+                    ? 'Full Deck'
+                    : "Today's Queue"}
             </span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              • {remainingCount} remaining
+            <span className="fc-pill">
+              {initialSession?.subject && initialSession.subject !== 'all'
+                ? initialSession.subject
+                : 'All Subjects'}
+            </span>
+            <span className="fc-section-subtitle">
+              Card {currentIndex + 1} of {totalCount} · {completedCount} completed
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <div className="fc-session-actions">
             <button
               type="button"
-              onClick={handlePauseSession}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                padding: '0.45rem 0.85rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.8rem',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
+              className="btn-secondary"
+              onClick={handlePauseAndSave}
             >
-              <Pause size={13} />
-              <span>Pause & Save</span>
+              <Pause size={15} /> Pause & Save
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => onExit?.('dashboard')}
+            >
+              Exit
             </button>
           </div>
         </div>
 
-        <ProgressBar progress={progressPct} height={7} />
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem', color: 'var(--text-muted)', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-            <Keyboard size={13} />
-            Shortcuts: <strong>Space</strong> to flip • <strong>1-4</strong> to rate recall
-          </span>
-          <span>Cards count as reviewed once you submit a rating</span>
-        </div>
+        <ProgressBar
+          progress={progressPercent}
+          height={8}
+          ariaLabel="Review session completion progress"
+        />
       </div>
 
-      {/* Single Active Flashcard */}
-      {currentCard && (
-        <Flashcard
-          card={currentCard}
-          schedule={localSchedules[currentCard.id] || null}
-          flipped={flipped}
-          onFlipChange={setFlipped}
-          onRate={handleRateCard}
-          ratingDisabled={submitting}
-        />
+      {statusError && (
+        <div className="status-banner status-banner--warning" role="status">
+          <CloudOff size={17} style={{ flexShrink: 0 }} />
+          <span>{statusError}</span>
+        </div>
       )}
+
+      {alreadyRatedInSession && (
+        <div className="status-banner status-banner--success" role="status">
+          <CheckCircle2 size={17} style={{ flexShrink: 0 }} />
+          <span>This card has already been rated in the current session. Navigate to another card to continue.</span>
+        </div>
+      )}
+
+      <Flashcard
+        card={activeCard}
+        schedule={schedulesMap[activeCard.id] || null}
+        flipped={flipped}
+        onFlipChange={setFlipped}
+        onRate={handleRate}
+        ratingDisabled={submitting || alreadyRatedInSession}
+      />
+
+      <div className="fc-session-nav">
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={currentIndex === 0}
+          onClick={() => {
+            setCurrentIndex((i) => Math.max(0, i - 1));
+            setFlipped(false);
+          }}
+        >
+          <ArrowLeft size={15} /> Previous
+        </button>
+
+        <span className="fc-session-shortcuts">
+          Shortcuts: Space / Enter to flip · 1 Again · 2 Hard · 3 Good · 4 Easy
+        </span>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={currentIndex >= totalCount - 1}
+          onClick={() => {
+            setCurrentIndex((i) => Math.min(totalCount - 1, i + 1));
+            setFlipped(false);
+          }}
+        >
+          Next <ArrowRight size={15} />
+        </button>
+      </div>
     </div>
   );
 }

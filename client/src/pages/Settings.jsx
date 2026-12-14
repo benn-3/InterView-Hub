@@ -16,8 +16,6 @@ import {
   User as UserIcon
 } from 'lucide-react';
 import {
-  getTheme,
-  setTheme,
   clearBookmarks,
   clearNotes,
   resetProgress,
@@ -25,12 +23,13 @@ import {
 } from '../utils/storage';
 import { useProgress } from '../hooks/useProgress';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import ConfirmModal from '../components/common/ConfirmModal';
 import GoogleLoginModal from '../components/auth/GoogleLoginModal';
 
 export default function SettingsPage() {
   const { user, isAuthenticated, logout, updatePreferences } = useAuth();
-  const [currentTheme, setCurrentTheme] = useState(() => getTheme());
+  const { theme: currentTheme, setTheme } = useTheme();
   const [dailyTopicsGoal, setDailyTopicsGoal] = useState(() => user?.preferences?.dailyGoalTopics || 5);
   const [dailyQuestionsGoal, setDailyQuestionsGoal] = useState(() => user?.preferences?.dailyGoalQuestions || 8);
   const [confirmConfig, setConfirmConfig] = useState(null);
@@ -53,7 +52,6 @@ export default function SettingsPage() {
   };
 
   const handleThemeChange = (newTheme) => {
-    setCurrentTheme(newTheme);
     setTheme(newTheme);
     if (isAuthenticated) {
       updatePreferences({ theme: newTheme });

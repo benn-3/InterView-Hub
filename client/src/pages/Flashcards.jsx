@@ -1,163 +1,208 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   Layers,
+  LayoutDashboard,
+  History,
   Play,
   Shuffle,
-  Filter,
-  Clock,
-  Flame,
-  AlertCircle,
-  CheckCircle2,
-  BookOpen,
-  History,
+  ArrowLeft,
+  ArrowRight,
+  RotateCcw,
   LayoutGrid,
   Square,
-  ChevronLeft,
-  ChevronRight,
-  WifiOff,
-  ShieldCheck,
-  RotateCcw,
-  Trash2
+  Compass,
+  Cloud,
+  HardDrive
 } from 'lucide-react';
-import { flashcardsData } from '../data/flashcards';
-import { allMarkdownTopics, getTopicById, matchesSubject } from '../contentRegistry';
-import { flashcardApi } from '../services/api';
-import { useAuth } from '../hooks/useAuth';
-import { useProgress } from '../hooks/useProgress';
-import {
-  getFlashcardSrsMap,
-  getFlashcardLocalLogs,
-  getPendingFlashcardReviews,
-  removePendingFlashcardReviews,
-  applyServerFlashcardSchedules,
-  recordLocalFlashcardReview,
-  generateFlashcardEventId,
-  getActiveFlashcardSession,
-  clearActiveFlashcardSession,
-  getStreakData
-} from '../utils/storage';
 import {
   buildReviewQueue,
   classifyCardSchedule,
   computeRevisionDashboardStats,
-  isFrequentlyForgotten,
-  formatIntervalLabel
-} from '../../../shared/utils/spacedRepetition';
-import Flashcard from '../components/practice/Flashcard';
-import FlashcardReviewSession from '../components/practice/FlashcardReviewSession';
+  isFrequentlyForgotten
+} from '../../../shared/utils/spacedRepetition.js';
+import { flashcardsData } from '../data/flashcards';
+import { allMarkdownTopics, matchesSubject } from '../contentRegistry';
+import { useAuth } from '../context/AuthContext';
+import { flashcardApi } from '../services/api';
+import {
+  applyServerFlashcardSchedules,
+  clearActiveFlashcardSession,
+  generateFlashcardEventId,
+  getActiveFlashcardSession,
+  getFlashcardLocalLogs,
+  getFlashcardSrsMap,
+  getPendingFlashcardReviews,
+  getStreakData,
+  recordLocalFlashcardReview,
+  removePendingFlashcardReviews,
+  saveActiveFlashcardSession
+} from '../utils/storage';
 import ProgressBar from '../components/common/ProgressBar';
+import EmptyState from '../components/common/EmptyState';
+import Flashcard from '../components/practice/Flashcard';
+import FlashcardStatsGrid from '../components/practice/FlashcardStatsGrid';
+import FlashcardSessionSetup from '../components/practice/FlashcardSessionSetup';
+import FlashcardReviewSession from '../components/practice/FlashcardReviewSession';
+import FlashcardHistoryPanel from '../components/practice/FlashcardHistoryPanel';
+import '../styles/flashcards.css';
+
+const GRID_PAGE_SIZE = 24;
+
+function createSessionId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `fcs_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
 
 export default function Flashcards() {
-  const [searchParams, setSearchParams] = useSearchParams();
   const { isAuthenticated } = useAuth();
-  const progress = useProgress();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkHandledRef = useRef(false);
 
-  // Tabs: 'dashboard' | 'browse' | 'history' | 'session'
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [selectedSubject, setSelectedSubject] = useState(searchParams.get('subject') || 'all');
-  const [selectedTopicId, setSelectedTopicId] = useState(searchParams.get('topic') || 'all');
-  const [selectedDifficulty, setSelectedDifficulty] = useState('all');
-  const [statusFilter, setStatusFilter] = useState(searchParams.get('filter') || 'all');
-  const [browseLayout, setBrowseLayout] = useState('focus'); // 'focus' | 'grid'
-  const [shuffleSeed, setShuffleSeed] = useState(0);
-  const [focusIdx, setFocusIdx] = useState(0);
-
-  // Spaced repetition state
-  const [srsMap, setSrsMap] = useState(() => getFlashcardSrsMap());
-  const [pendingReviews, setPendingReviews] = useState(() => getPendingFlashcardReviews());
+  const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | browse | history | session
+  const [schedulesMap, setSchedulesMap] = useState(() => getFlashcardSrsMap());
   const [localLogs, setLocalLogs] = useState(() => getFlashcardLocalLogs());
+  const [cloudHistory, setCloudHistory] = useState([]);
   const [serverStats, setServerStats] = useState(null);
-  const [serverLogs, setServerLogs] = useState([]);
-  const [activeSessionData, setActiveSessionData] = useState(null);
-  const [pausedBannerSession, setPausedBannerSession] = useState(() => getActiveFlashcardSession());
+  const [loadingCloud, setLoadingCloud] = useState(false);
+  const [cloudError, setCloudError] = useState('');
   const [syncingOffline, setSyncingOffline] = useState(false);
 
+  const [activeSession, setActiveSession] = useState(null);
+  const [pausedBannerSession, setPausedBannerSession] = useState(() => getActiveFlashcardSession());
+
+  // Session Setup State (Dashboard Configurator)
+  const [setupSubject, setSetupSubject] = useState('all');
+  const [setupTopicId, setSetupTopicId] = useState('all');
+  const [setupMode, setSetupMode] = useState('due');
+  const [setupShuffle, setSetupShuffle] = useState(false);
+
+  // Browse Filters & Layout
+  const [selectedSubject, setSelectedSubject] = useState('all');
+  const [selectedTopicId, setSelectedTopicId] = useState('all');
+  const [selectedDifficulty, setSelectedDifficulty] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [shuffleSeed, setShuffleSeed] = useState(0);
+  const [browseLayout, setBrowseLayout] = useState('focus'); // focus | grid
+  const [focusIndex, setFocusIndex] = useState(0);
+  const [visibleGridCount, setVisibleGridCount] = useState(GRID_PAGE_SIZE);
+  const [browseFeedback, setBrowseFeedback] = useState('');
+
   const cardsById = useMemo(() => {
-    const map = {};
+    const map = new Map();
     for (const c of flashcardsData) {
-      map[c.id] = c;
+      map.set(c.id, c);
     }
     return map;
   }, []);
 
-  const refreshLocalState = useCallback(() => {
-    setSrsMap(getFlashcardSrsMap());
-    setPendingReviews(getPendingFlashcardReviews());
+  const subjects = useMemo(() => {
+    const set = new Set(flashcardsData.map((c) => c.subject).filter(Boolean));
+    return Array.from(set).sort();
+  }, []);
+
+  const topicMapById = useMemo(() => {
+    const map = new Map();
+    for (const t of allMarkdownTopics) {
+      map.set(t.id, t);
+    }
+    return map;
+  }, []);
+
+  const getTopicsForSubject = useCallback(
+    (subj) => {
+      const relevantTopicIds = new Set();
+      for (const card of flashcardsData) {
+        if (!card.relatedTopicId) continue;
+        if (subj !== 'all' && !matchesSubject(card.subject, subj)) continue;
+        relevantTopicIds.add(card.relatedTopicId);
+      }
+      return Array.from(relevantTopicIds)
+        .map((id) => ({
+          id,
+          title: topicMapById.get(id)?.title || id
+        }))
+        .sort((a, b) => a.title.localeCompare(b.title));
+    },
+    [topicMapById]
+  );
+
+  const setupTopics = useMemo(
+    () => getTopicsForSubject(setupSubject),
+    [getTopicsForSubject, setupSubject]
+  );
+
+  const browseTopics = useMemo(
+    () => getTopicsForSubject(selectedSubject),
+    [getTopicsForSubject, selectedSubject]
+  );
+
+  const refreshLocalSnapshot = useCallback(() => {
+    setSchedulesMap(getFlashcardSrsMap());
     setLocalLogs(getFlashcardLocalLogs());
     setPausedBannerSession(getActiveFlashcardSession());
   }, []);
 
-  const fetchCloudRevisionData = useCallback(async () => {
+  const hydrateFromCloud = useCallback(async () => {
     if (!isAuthenticated) {
       setServerStats(null);
-      setServerLogs([]);
+      setCloudHistory([]);
+      setCloudError('');
       return;
     }
+
+    setLoadingCloud(true);
+    setCloudError('');
     try {
       const [statsRes, historyRes] = await Promise.all([
         flashcardApi.getStats(),
         flashcardApi.getHistory(1, 'all', 40)
       ]);
-      if (statsRes?.success) {
-        if (statsRes.schedules) {
-          const merged = applyServerFlashcardSchedules(statsRes.schedules);
-          setSrsMap(merged);
-        }
-        setServerStats(statsRes.stats || null);
-        if (statsRes.activeSession && !getActiveFlashcardSession()) {
-          setPausedBannerSession(statsRes.activeSession);
-        }
+      if (statsRes?.schedules) {
+        const merged = applyServerFlashcardSchedules(statsRes.schedules);
+        setSchedulesMap(merged);
       }
-      if (historyRes?.success) {
-        setServerLogs(historyRes.logs || []);
+      if (statsRes?.stats) {
+        setServerStats(statsRes.stats);
+      }
+      if (Array.isArray(historyRes?.logs)) {
+        setCloudHistory(historyRes.logs);
+      }
+      if (statsRes?.activeSession) {
+        setPausedBannerSession((prev) => prev || statsRes.activeSession);
       }
     } catch {
-      // Fall back gracefully to localSM-2 state when offline
+      setCloudError('Could not refresh cloud spaced-repetition data. Local browser schedules remain active.');
+    } finally {
+      setLoadingCloud(false);
     }
   }, [isAuthenticated]);
 
-  useEffect(() => {
-    refreshLocalState();
-    fetchCloudRevisionData();
-  }, [refreshLocalState, fetchCloudRevisionData]);
+  const syncPendingOffline = useCallback(async () => {
+    if (!isAuthenticated || syncingOffline) return;
+    const pending = getPendingFlashcardReviews();
+    if (pending.length === 0) return;
+
+    setSyncingOffline(true);
+    try {
+      const res = await flashcardApi.syncReviews(pending);
+      if (res) {
+        removePendingFlashcardReviews(pending.map((p) => p.clientEventId));
+        refreshLocalSnapshot();
+        await hydrateFromCloud();
+      }
+    } catch {
+      setCloudError('Offline sync failed temporarily. Queued reviews remain safely stored locally.');
+    } finally {
+      setSyncingOffline(false);
+    }
+  }, [hydrateFromCloud, isAuthenticated, refreshLocalSnapshot, syncingOffline]);
 
   useEffect(() => {
-    const onStorageUpdate = () => refreshLocalState();
-    window.addEventListener('interview_storage_updated', onStorageUpdate);
-    return () => window.removeEventListener('interview_storage_updated', onStorageUpdate);
-  }, [refreshLocalState]);
-
-  // Compute authoritative dashboard stats (server when synced cleanly without pending offline deltas; local otherwise)
-  const localStreak = getStreakData().currentStreak || 0;
-  const computedLocalStats = useMemo(() => {
-    return computeRevisionDashboardStats({
-      cards: flashcardsData,
-      progressMap: srsMap,
-      reviewLogs: localLogs,
-      currentStreak: progress.streak?.currentStreak ?? localStreak
-    });
-  }, [srsMap, localLogs, progress.streak?.currentStreak, localStreak]);
-
-  const dashboardStats =
-    isAuthenticated && serverStats && pendingReviews.length === 0
-      ? serverStats
-      : computedLocalStats;
-
-  const subjects = useMemo(() => {
-    return Array.from(new Set(flashcardsData.map((f) => f.subject)));
-  }, []);
-
-  const availableTopicsForFilter = useMemo(() => {
-    const topicIdsInCards = new Set(
-      flashcardsData
-        .filter((c) => selectedSubject === 'all' || matchesSubject(c.subject, selectedSubject))
-        .map((c) => c.relatedTopicId)
-        .filter(Boolean)
-    );
-    return allMarkdownTopics.filter((t) => topicIdsInCards.has(t.id));
-  }, [selectedSubject]);
+    hydrateFromCloud();
+  }, [hydrateFromCloud]);
 
   const startReviewSession = useCallback(
     async ({
@@ -168,830 +213,687 @@ export default function Flashcards() {
     } = {}) => {
       const queue = buildReviewQueue({
         cards: flashcardsData,
-        progressMap: srsMap,
+        progressMap: getFlashcardSrsMap(),
         subject,
         topicId,
         mode,
-        maxNew: 15,
+        maxNew: mode === 'all' ? 50 : 15,
         shuffle,
         matchesSubjectFn: matchesSubject
       });
 
-      const sessionId = `fcs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const sessionPayload = {
-        sessionId,
+      const sessionObj = {
+        sessionId: createSessionId(),
         subject,
         topicId,
         mode,
         cardIds: queue.map((c) => c.id),
-        completedCardIds: [],
+        completedIds: [],
         currentIndex: 0,
-        ratingsSummary: { again: 0, hard: 0, good: 0, easy: 0 },
-        cards: queue
+        status: 'active',
+        createdAt: new Date().toISOString()
       };
 
-      if (isAuthenticated && queue.length > 0) {
-        flashcardApi
-          .startSession({
-            sessionId,
+      saveActiveFlashcardSession(sessionObj);
+      setPausedBannerSession(sessionObj);
+      setActiveSession(sessionObj);
+      setActiveTab('session');
+
+      if (isAuthenticated && sessionObj.cardIds.length > 0) {
+        try {
+          await flashcardApi.startSession({
+            sessionId: sessionObj.sessionId,
             subject,
             topicId,
             mode,
-            cardIds: queue.map((c) => c.id)
-          })
-          .catch(() => {});
+            cardIds: sessionObj.cardIds
+          });
+        } catch {
+          // Session runs locally if API fails
+        }
       }
-
-      setActiveSessionData(sessionPayload);
-      setActiveTab('session');
     },
-    [isAuthenticated, srsMap]
+    [isAuthenticated]
   );
 
-  // Support deep links like /flashcards?mode=review&subject=oop&topic=...
+  // Handle deep-link ?mode=review&subject=...&topic=...&filter=...
   useEffect(() => {
-    const urlMode = searchParams.get('mode');
-    if (urlMode === 'review') {
-      const subj = searchParams.get('subject') || 'all';
-      const topic = searchParams.get('topic') || 'all';
-      const filter = searchParams.get('filter') || 'due';
-      const queueMode = filter === 'forgotten' ? 'forgotten' : filter === 'all' ? 'all' : 'due';
-      startReviewSession({ subject: subj, topicId: topic, mode: queueMode });
-      setSearchParams({}, { replace: true });
-    }
-  }, [searchParams, setSearchParams, startReviewSession]);
+    if (deepLinkHandledRef.current) return;
+    const modeParam = searchParams.get('mode');
+    const subjectParam = searchParams.get('subject');
+    const topicParam = searchParams.get('topic');
+    const filterParam = searchParams.get('filter');
 
-  const handleResumeSession = () => {
-    if (!pausedBannerSession) return;
-    const resolvedCards = (pausedBannerSession.cardIds || [])
-      .map((id) => cardsById[id])
-      .filter(Boolean);
-    setActiveSessionData({
-      ...pausedBannerSession,
-      cards: resolvedCards
+    if (!modeParam && !subjectParam && !topicParam && !filterParam) return;
+    deepLinkHandledRef.current = true;
+
+    const matchedSubject = subjectParam
+      ? (subjects.find((s) => matchesSubject(s, subjectParam)) || subjectParam)
+      : null;
+
+    if (matchedSubject) {
+      setSelectedSubject(matchedSubject);
+      setSetupSubject(matchedSubject);
+    }
+    if (topicParam) {
+      setSelectedTopicId(topicParam);
+      setSetupTopicId(topicParam);
+    }
+    if (filterParam) {
+      setStatusFilter(filterParam);
+      setSetupMode(filterParam === 'forgotten' ? 'forgotten' : 'due');
+    }
+
+    if (modeParam === 'review') {
+      startReviewSession({
+        subject: matchedSubject || 'all',
+        topicId: topicParam || 'all',
+        mode: filterParam === 'forgotten' ? 'forgotten' : 'due'
+      });
+    } else if (matchedSubject || topicParam || filterParam) {
+      setActiveTab('browse');
+    }
+  }, [searchParams, startReviewSession, subjects]);
+
+  const localStats = useMemo(() => {
+    const streak = getStreakData();
+    return computeRevisionDashboardStats({
+      cards: flashcardsData,
+      progressMap: schedulesMap,
+      reviewLogs: localLogs,
+      currentStreak: streak.currentStreak || 0
     });
-    setActiveTab('session');
-  };
+  }, [localLogs, schedulesMap]);
 
-  const handleDiscardSession = () => {
-    if (isAuthenticated && pausedBannerSession?.sessionId) {
-      flashcardApi
-        .updateSession(pausedBannerSession.sessionId, { status: 'completed' })
-        .catch(() => {});
-    }
-    clearActiveFlashcardSession();
-    setPausedBannerSession(null);
-  };
+  // Keep user's local/merged schedule stats accurate while adopting cloud streak if higher
+  const dashboardStats = useMemo(() => {
+    if (!serverStats) return localStats;
+    return {
+      ...localStats,
+      currentStreak: Math.max(localStats.currentStreak || 0, serverStats.currentStreak || 0)
+    };
+  }, [localStats, serverStats]);
 
-  const handleSyncPendingOffline = async () => {
-    if (!isAuthenticated || pendingReviews.length === 0 || syncingOffline) return;
-    try {
-      setSyncingOffline(true);
-      const res = await flashcardApi.syncReviews(pendingReviews);
-      if (res?.success) {
-        removePendingFlashcardReviews(pendingReviews.map((e) => e.clientEventId));
-        if (res.schedules) {
-          applyServerFlashcardSchedules(res.schedules);
-        }
-        await fetchCloudRevisionData();
-        refreshLocalState();
-      }
-    } finally {
-      setSyncingOffline(false);
-    }
-  };
+  const setupQueuePreview = useMemo(() => {
+    return buildReviewQueue({
+      cards: flashcardsData,
+      progressMap: schedulesMap,
+      subject: setupSubject,
+      topicId: setupTopicId,
+      mode: setupMode,
+      maxNew: setupMode === 'all' ? 50 : 15,
+      shuffle: false,
+      matchesSubjectFn: matchesSubject
+    }).length;
+  }, [schedulesMap, setupMode, setupSubject, setupTopicId]);
 
-  // Filtered browse cards + deterministic optional shuffle
   const filteredBrowseCards = useMemo(() => {
-    const base = flashcardsData.filter((card) => {
-      if (selectedSubject !== 'all' && !matchesSubject(card.subject, selectedSubject)) return false;
-      if (selectedTopicId !== 'all' && card.relatedTopicId !== selectedTopicId) return false;
-      if (selectedDifficulty !== 'all' && (card.difficulty || 'medium') !== selectedDifficulty) return false;
-
-      const sched = srsMap[card.id] || null;
-      const bucket = classifyCardSchedule(sched);
-      if (statusFilter === 'due' && bucket !== 'due_today' && bucket !== 'overdue') return false;
-      if (statusFilter === 'overdue' && bucket !== 'overdue') return false;
-      if (statusFilter === 'new' && bucket !== 'new') return false;
-      if (statusFilter === 'learning' && sched?.status !== 'learning' && sched?.status !== 'relearning') return false;
-      if (statusFilter === 'mastered' && sched?.status !== 'mastered') return false;
-      if (statusFilter === 'forgotten' && !isFrequentlyForgotten(sched)) return false;
+    const result = flashcardsData.filter((card) => {
+      if (selectedSubject !== 'all' && !matchesSubject(card.subject, selectedSubject)) {
+        return false;
+      }
+      if (selectedTopicId !== 'all' && card.relatedTopicId !== selectedTopicId) {
+        return false;
+      }
+      if (
+        selectedDifficulty !== 'all' &&
+        String(card.difficulty || 'medium').toLowerCase() !== selectedDifficulty
+      ) {
+        return false;
+      }
+      if (statusFilter !== 'all') {
+        const sched = schedulesMap[card.id] || null;
+        const bucket = classifyCardSchedule(sched);
+        if (statusFilter === 'due' && bucket !== 'due_today' && bucket !== 'overdue') {
+          return false;
+        }
+        if (statusFilter === 'overdue' && bucket !== 'overdue') {
+          return false;
+        }
+        if (statusFilter === 'new' && bucket !== 'new') {
+          return false;
+        }
+        if (statusFilter === 'forgotten' && !isFrequentlyForgotten(sched)) {
+          return false;
+        }
+        if (statusFilter === 'mastered' && sched?.status !== 'mastered') {
+          return false;
+        }
+      }
       return true;
     });
 
-    if (shuffleSeed === 0) return base;
-    const copy = [...base];
-    let seed = shuffleSeed;
-    for (let i = copy.length - 1; i > 0; i -= 1) {
-      seed = (seed * 16807) % 2147483647;
-      const j = seed % (i + 1);
-      [copy[i], copy[j]] = [copy[j], copy[i]];
+    if (shuffleSeed > 0) {
+      const copy = [...result];
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = (i * 9301 + shuffleSeed * 49297) % (i + 1);
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
     }
-    return copy;
-  }, [selectedSubject, selectedTopicId, selectedDifficulty, statusFilter, srsMap, shuffleSeed]);
+    return result;
+  }, [
+    schedulesMap,
+    selectedDifficulty,
+    selectedSubject,
+    selectedTopicId,
+    shuffleSeed,
+    statusFilter
+  ]);
 
   useEffect(() => {
-    setFocusIdx(0);
+    setFocusIndex(0);
+    setVisibleGridCount(GRID_PAGE_SIZE);
   }, [selectedSubject, selectedTopicId, selectedDifficulty, statusFilter, shuffleSeed]);
 
-  const handleBrowseRate = async (card, rating) => {
-    const clientEventId = generateFlashcardEventId();
-    let serverReview = null;
-    if (isAuthenticated) {
-      try {
-        const res = await flashcardApi.submitReview({
-          flashcardId: card.id,
-          rating,
-          clientEventId
-        });
-        if (res?.success && res.review) {
-          serverReview = { ...res.review, syncStatus: 'verified' };
-        }
-      } catch {
-        // Offline fallback handled below
-      }
-    }
-    recordLocalFlashcardReview(card, rating, {
-      queueForCloud: true,
-      serverReview,
-      clientEventId
-    });
-    refreshLocalState();
-    fetchCloudRevisionData();
-    progress.refresh();
-  };
-
-  // Keyboard arrow navigation inside Browse Focus Carousel
+  // Keyboard navigation in Browse Focus Mode
   useEffect(() => {
-    if (activeTab !== 'browse' || browseLayout !== 'focus' || filteredBrowseCards.length === 0) return undefined;
-    const onKeyDown = (e) => {
-      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        setFocusIdx((i) => Math.min(filteredBrowseCards.length - 1, i + 1));
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        setFocusIdx((i) => Math.max(0, i - 1));
+    if (activeTab !== 'browse' || browseLayout !== 'focus' || filteredBrowseCards.length <= 1) {
+      return undefined;
+    }
+    const handleKey = (e) => {
+      if (e.target && e.target.closest('input, textarea, select')) return;
+      if (e.key === 'ArrowLeft') {
+        setFocusIndex((prev) => Math.max(0, prev - 1));
+      } else if (e.key === 'ArrowRight') {
+        setFocusIndex((prev) => Math.min(filteredBrowseCards.length - 1, prev + 1));
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
   }, [activeTab, browseLayout, filteredBrowseCards.length]);
 
+  const handleBrowseRate = useCallback(
+    async (rating, card) => {
+      if (!card) return;
+      const clientEventId = generateFlashcardEventId();
+      const reviewedAt = new Date().toISOString();
+      let serverReview = null;
+      let synced = false;
+
+      if (isAuthenticated) {
+        try {
+          const res = await flashcardApi.submitReview({
+            flashcardId: card.id,
+            rating,
+            clientEventId
+          });
+          if (res?.review) {
+            serverReview = res.review;
+            synced = true;
+          }
+        } catch {
+          // Local queue handles retry cleanly
+        }
+      }
+
+      recordLocalFlashcardReview(card, rating, {
+        queueForCloud: isAuthenticated && !synced,
+        serverReview,
+        clientEventId,
+        reviewedAt
+      });
+
+      refreshLocalSnapshot();
+      setBrowseFeedback(`Recorded "${rating}" rating for "${card.question.slice(0, 48)}${card.question.length > 48 ? '…' : ''}".`);
+      if (synced) {
+        hydrateFromCloud();
+      }
+    },
+    [hydrateFromCloud, isAuthenticated, refreshLocalSnapshot]
+  );
+
   const combinedHistoryLogs = useMemo(() => {
-    const seen = new Set();
-    const list = [];
-    for (const l of pendingReviews.map((p) => ({
-      id: p.clientEventId,
-      flashcardId: p.flashcardId,
-      subject: cardsById[p.flashcardId]?.subject || 'General',
-      relatedTopicId: cardsById[p.flashcardId]?.relatedTopicId || null,
-      rating: p.rating,
-      newIntervalDays: srsMap[p.flashcardId]?.intervalDays || 1,
-      nextReviewAt: srsMap[p.flashcardId]?.nextReviewAt || p.reviewedAt,
-      reviewedAt: p.reviewedAt,
-      syncStatus: 'pending'
-    }))) {
-      seen.add(l.id);
-      list.push(l);
+    const merged = new Map();
+    for (const row of cloudHistory) {
+      const key = row.clientEventId || row._id;
+      if (key) merged.set(key, { ...row, syncStatus: 'verified' });
     }
-    const sourceLogs = isAuthenticated && serverLogs.length > 0 ? serverLogs : localLogs;
-    for (const item of sourceLogs) {
-      const key = item.clientEventId || item.id;
-      if (!seen.has(key)) {
-        seen.add(key);
-        list.push({
-          ...item,
-          syncStatus: isAuthenticated && serverLogs.length > 0 ? 'verified' : item.syncStatus || 'local'
-        });
+    for (const row of localLogs) {
+      const key = row.id || row.clientEventId;
+      if (key && !merged.has(key)) {
+        merged.set(key, row);
       }
     }
-    return list;
-  }, [pendingReviews, serverLogs, localLogs, isAuthenticated, cardsById, srsMap]);
-
-  if (activeTab === 'session' && activeSessionData) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('dashboard');
-              refreshLocalState();
-              fetchCloudRevisionData();
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-secondary)',
-              fontSize: '0.875rem',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            <ArrowLeft size={16} /> Back to Revision Dashboard
-          </button>
-        </div>
-
-        <FlashcardReviewSession
-          initialSession={activeSessionData}
-          cardsById={cardsById}
-          schedulesMap={srsMap}
-          isAuthenticated={isAuthenticated}
-          onReviewRecorded={() => {
-            refreshLocalState();
-            progress.refresh();
-          }}
-          onExit={() => {
-            setActiveTab('dashboard');
-            refreshLocalState();
-            fetchCloudRevisionData();
-          }}
-        />
-      </div>
+    return Array.from(merged.values()).sort(
+      (a, b) => new Date(b.reviewedAt || b.createdAt) - new Date(a.reviewedAt || a.createdAt)
     );
-  }
+  }, [cloudHistory, localLogs]);
+
+  const pendingOfflineCount = getPendingFlashcardReviews().length;
+  const activeFocusCard = filteredBrowseCards[focusIndex] || null;
+  const visibleGridCards = filteredBrowseCards.slice(0, visibleGridCount);
+
+  const handleResetBrowseFilters = () => {
+    setSelectedSubject('all');
+    setSelectedTopicId('all');
+    setSelectedDifficulty('all');
+    setStatusFilter('all');
+    setShuffleSeed(0);
+    setBrowseFeedback('');
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-      {/* Header & Top Navigation */}
-      <div>
-        <Link
-          to="/practice"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '0.85rem' }}
-        >
-          <ArrowLeft size={16} /> Back to Practice Hub
-        </Link>
+    <div className="fc-page">
+      <header className="page-header">
+        <div className="page-header-meta">
+          <h1 className="page-title">Flashcards & Spaced Repetition</h1>
+          <p className="page-subtitle">
+            Build long-term technical recall with SM-2 intervals across {flashcardsData.length} curated flashcards and {subjects.length} subjects.
+          </p>
+        </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
-          <div>
-            <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '0.3rem' }}>
-              Spaced-Repetition Flashcards
-            </h1>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: 0 }}>
-              SM-2 memory scheduling across {dashboardStats.totalCards} interview cards and 22 curriculum subjects
-            </p>
-          </div>
+        <div className="fc-header-actions">
+          <span
+            className={`fc-sync-badge ${isAuthenticated ? 'fc-sync-badge--online' : 'fc-sync-badge--offline'}`}
+          >
+            {isAuthenticated ? <Cloud size={14} aria-hidden="true" /> : <HardDrive size={14} aria-hidden="true" />}
+            {isAuthenticated ? 'Cloud Sync Active' : 'Local Mode'}
+          </span>
+
+          <Link to="/revision" className="btn-secondary">
+            <Compass size={16} /> Revision Hub
+          </Link>
 
           <button
             type="button"
-            onClick={() => startReviewSession({ mode: 'due' })}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.75rem 1.4rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--accent-primary)',
-              color: '#ffffff',
-              border: 'none',
-              fontWeight: 800,
-              fontSize: '0.925rem',
-              cursor: 'pointer'
-            }}
+            className="btn-primary"
+            onClick={() => startReviewSession({ subject: 'all', mode: 'due' })}
           >
-            <Play size={16} fill="currentColor" />
-            <span>
-              Start Today&apos;s Review ({dashboardStats.dueNowTotal + Math.min(15, dashboardStats.newCards)})
-            </span>
+            <Play size={16} /> Start Today&apos;s Review ({dashboardStats.dueNowTotal})
           </button>
         </div>
+      </header>
 
-        {/* Tab Strip */}
-        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '1.35rem' }}>
-          {[
-            { id: 'dashboard', label: 'Daily Revision Dashboard', icon: Layers },
-            { id: 'browse', label: `Browse Decks (${flashcardsData.length})`, icon: Filter },
-            { id: 'history', label: `Review History (${combinedHistoryLogs.length})`, icon: History }
-          ].map((t) => {
-            const Icon = t.icon;
-            const isAct = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  padding: '0.55rem 1.05rem',
-                  borderRadius: 'var(--radius-md)',
-                  background: isAct ? 'var(--accent-primary)' : 'var(--bg-secondary)',
-                  color: isAct ? '#ffffff' : 'var(--text-secondary)',
-                  border: `1px solid ${isAct ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                  fontWeight: 700,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer'
-                }}
-              >
-                <Icon size={15} />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Offline Pending Sync Banner */}
-      {pendingReviews.length > 0 && (
-        <div
-          className="glass-panel"
-          style={{
-            padding: '0.9rem 1.25rem',
-            borderLeft: '4px solid var(--accent-warning)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '0.75rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.875rem' }}>
-            <WifiOff size={16} color="var(--accent-warning)" />
-            <span>
-              <strong>{pendingReviews.length}</strong> offline review{pendingReviews.length > 1 ? 's' : ''} saved locally and awaiting cloud synchronization.
-            </span>
-          </div>
-          {isAuthenticated ? (
-            <button
-              type="button"
-              onClick={handleSyncPendingOffline}
-              disabled={syncingOffline}
-              style={{
-                padding: '0.45rem 0.9rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--accent-warning)',
-                color: '#111827',
-                border: 'none',
-                fontWeight: 700,
-                fontSize: '0.8rem',
-                cursor: syncingOffline ? 'not-allowed' : 'pointer'
-              }}
-            >
-              {syncingOffline ? 'Syncing...' : 'Sync Pending Reviews'}
-            </button>
-          ) : (
-            <Link to="/login" style={{ fontSize: '0.825rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
-              Sign in to sync to cloud
-            </Link>
-          )}
+      {cloudError && (
+        <div className="status-banner status-banner--warning" role="status">
+          <span>{cloudError}</span>
         </div>
       )}
 
-      {/* ==================== TAB 1: DAILY REVISION DASHBOARD ==================== */}
+      {activeTab !== 'session' && (
+        <div className="tab-strip" role="tablist" aria-label="Flashcard workspace sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'dashboard'}
+            className={`tab-btn${activeTab === 'dashboard' ? ' active' : ''}`}
+            onClick={() => setActiveTab('dashboard')}
+          >
+            <LayoutDashboard size={15} /> Revision Dashboard
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'browse'}
+            className={`tab-btn${activeTab === 'browse' ? ' active' : ''}`}
+            onClick={() => setActiveTab('browse')}
+          >
+            <Layers size={15} /> Browse Decks ({flashcardsData.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'history'}
+            className={`tab-btn${activeTab === 'history' ? ' active' : ''}`}
+            onClick={() => setActiveTab('history')}
+          >
+            <History size={15} /> Review History ({combinedHistoryLogs.length})
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'session' && activeSession && (
+        <FlashcardReviewSession
+          initialSession={activeSession}
+          cardsById={cardsById}
+          schedulesMap={schedulesMap}
+          isAuthenticated={isAuthenticated}
+          onReviewRecorded={() => {
+            refreshLocalSnapshot();
+            if (isAuthenticated) {
+              hydrateFromCloud();
+            }
+          }}
+          onExit={(nextTab = 'dashboard', opts = {}) => {
+            if (!opts.paused) {
+              clearActiveFlashcardSession();
+              setActiveSession(null);
+            }
+            refreshLocalSnapshot();
+            if (opts.filter) {
+              setStatusFilter(opts.filter);
+            }
+            if (searchParams.get('mode') === 'review') {
+              setSearchParams({});
+            }
+            setActiveTab(nextTab);
+          }}
+        />
+      )}
+
       {activeTab === 'dashboard' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-          {/* Resume Unfinished / Paused Session Banner */}
-          {pausedBannerSession && pausedBannerSession.cardIds?.length > 0 && pausedBannerSession.status !== 'completed' && (
-            <div
-              className="glass-panel"
-              style={{
-                padding: '1.1rem 1.35rem',
-                borderLeft: '4px solid var(--accent-primary)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '1rem'
-              }}
-            >
+        <>
+          <FlashcardStatsGrid
+            stats={dashboardStats}
+            loadingCloud={loadingCloud}
+            pausedBannerSession={pausedBannerSession}
+            pendingOfflineCount={pendingOfflineCount}
+            syncingOffline={syncingOffline}
+            isAuthenticated={isAuthenticated}
+            onSyncPending={syncPendingOffline}
+            onResumeSession={(sess) => {
+              setActiveSession(sess);
+              setActiveTab('session');
+            }}
+            onDiscardSession={() => {
+              clearActiveFlashcardSession();
+              setPausedBannerSession(null);
+            }}
+          />
+
+          <FlashcardSessionSetup
+            subjects={subjects}
+            topicsForSubject={setupTopics}
+            setupSubject={setupSubject}
+            setupTopicId={setupTopicId}
+            setupMode={setupMode}
+            setupShuffle={setupShuffle}
+            previewCount={setupQueuePreview}
+            onSubjectChange={(subj) => {
+              setSetupSubject(subj);
+              setSetupTopicId('all');
+            }}
+            onTopicChange={setSetupTopicId}
+            onModeChange={setSetupMode}
+            onShuffleChange={setSetupShuffle}
+            onStartSession={startReviewSession}
+          />
+
+          <section aria-labelledby="fc-subject-perf-heading">
+            <div className="fc-section-header" style={{ marginBottom: 'var(--space-4)' }}>
               <div>
-                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent-primary)', textTransform: 'uppercase' }}>
-                  Unfinished Review Session
-                </div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 700 }}>
-                  {pausedBannerSession.completedCardIds?.length || 0} of {pausedBannerSession.cardIds.length} cards completed
-                  {pausedBannerSession.subject && pausedBannerSession.subject !== 'all' ? ` • ${pausedBannerSession.subject}` : ''}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.6rem' }}>
-                <button
-                  type="button"
-                  onClick={handleResumeSession}
-                  style={{
-                    padding: '0.5rem 1rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--accent-primary)',
-                    color: '#ffffff',
-                    border: 'none',
-                    fontWeight: 700,
-                    fontSize: '0.825rem',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Resume Session
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDiscardSession}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.3rem',
-                    padding: '0.5rem 0.8rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-tertiary)',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-secondary)',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Trash2 size={13} />
-                  <span>Discard</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 6 KPI Metric Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '1rem' }}>
-            {[
-              { label: 'Due Today', value: dashboardStats.dueToday, color: 'var(--accent-warning)', icon: Clock },
-              { label: 'Overdue Cards', value: dashboardStats.overdue, color: 'var(--accent-danger)', icon: AlertCircle },
-              { label: 'New Cards', value: dashboardStats.newCards, color: 'var(--accent-primary)', icon: Layers },
-              { label: 'Reviewed Today', value: dashboardStats.reviewedToday, color: 'var(--accent-secondary)', icon: CheckCircle2 },
-              { label: 'Mastered Cards', value: `${dashboardStats.masteredCards} / ${dashboardStats.totalCards}`, color: 'var(--accent-success)', icon: ShieldCheck },
-              { label: 'Review Streak', value: `${dashboardStats.currentStreak} day${dashboardStats.currentStreak === 1 ? '' : 's'}`, color: '#f97316', icon: Flame }
-            ].map((m) => {
-              const Icon = m.icon;
-              return (
-                <div key={m.label} className="glass-panel" style={{ padding: '1.15rem 1.25rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
-                    <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {m.label}
-                    </span>
-                    <Icon size={16} color={m.color} />
-                  </div>
-                  <div style={{ fontSize: '1.55rem', fontWeight: 900, color: m.color }}>
-                    {m.value}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Learning Progress Overview Bar */}
-          <div className="glass-panel" style={{ padding: '1.35rem 1.5rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div>
-                <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>Overall Mastery & Retention Progress</h2>
-                <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', margin: '0.2rem 0 0 0' }}>
-                  {dashboardStats.masteredCards} mastered • {dashboardStats.learningCards} learning • {dashboardStats.relearningCards} relearning • {dashboardStats.newCards} unseen
+                <h2 id="fc-subject-perf-heading" className="fc-section-title">
+                  Subject-Wise Revision Performance
+                </h2>
+                <p className="fc-section-subtitle">
+                  Track mastered cards, overdue items, and average SM-2 ease across all {dashboardStats.subjectBreakdown.length} active decks.
                 </p>
               </div>
-              <span style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--accent-success)' }}>
-                {dashboardStats.masteryPercent}% Mastered
-              </span>
             </div>
-            <ProgressBar progress={dashboardStats.masteryPercent} height={10} />
-          </div>
 
-          {/* Subject-wise Revision Performance */}
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '1rem' }}>
-              Subject-Wise Revision Performance (22 Subjects)
-            </h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem' }}>
-              {(dashboardStats.subjectBreakdown || []).map((s) => (
-                <div
-                  key={s.subject}
-                  className="glass-panel"
-                  style={{ padding: '1.15rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{s.subject}</div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                        {s.totalCards} cards • Ease avg {s.avgEaseFactor}
+            <div className="fc-subject-grid">
+              {dashboardStats.subjectBreakdown.map((item) => (
+                <article key={item.subject} className="surface-card fc-subject-card">
+                  <div>
+                    <div className="fc-subject-top">
+                      <div>
+                        <h3 className="fc-subject-name">{item.subject}</h3>
+                        <p className="fc-subject-sub">
+                          {item.totalCards} cards · Avg Ease {Number(item.avgEaseFactor || 2.5).toFixed(2)}
+                        </p>
                       </div>
+                      <span className="fc-pill fc-pill--success">
+                        {item.masteredCards}/{item.totalCards}
+                      </span>
                     </div>
-                    <span style={{
-                      fontSize: '0.75rem',
-                      fontWeight: 800,
-                      padding: '0.2rem 0.55rem',
-                      borderRadius: 'var(--radius-full)',
-                      background: s.overdue > 0 ? 'rgba(239, 68, 68, 0.14)' : 'var(--bg-tertiary)',
-                      color: s.overdue > 0 ? 'var(--accent-danger)' : 'var(--text-secondary)'
-                    }}>
-                      {s.dueTotal} due
-                    </span>
+
+                    <div className="fc-subject-badges" style={{ margin: 'var(--space-3) 0' }}>
+                      {item.overdue > 0 && (
+                        <span className="fc-pill fc-pill--danger">{item.overdue} overdue</span>
+                      )}
+                      {item.dueToday > 0 && (
+                        <span className="fc-pill fc-pill--info">{item.dueToday} due today</span>
+                      )}
+                      {item.newCards > 0 && (
+                        <span className="fc-pill">{item.newCards} new</span>
+                      )}
+                    </div>
+
+                    <ProgressBar
+                      progress={item.masteryPercent}
+                      height={7}
+                      showLabel
+                      ariaLabel={`${item.subject} flashcard mastery`}
+                    />
                   </div>
 
-                  <ProgressBar progress={s.masteryPercent} height={6} />
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                    <span>Mastered: {s.masteredCards}/{s.totalCards}</span>
+                  <div className="fc-subject-actions">
                     <button
                       type="button"
-                      onClick={() => startReviewSession({ subject: s.subject, mode: 'due' })}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--accent-primary)',
-                        fontWeight: 800,
-                        fontSize: '0.78rem',
-                        cursor: 'pointer',
-                        padding: 0
+                      className="btn-ghost"
+                      onClick={() => {
+                        setSelectedSubject(item.subject);
+                        setSelectedTopicId('all');
+                        setActiveTab('browse');
                       }}
                     >
-                      Review Deck →
+                      Browse Deck
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() =>
+                        startReviewSession({
+                          subject: item.subject,
+                          mode: item.dueTotal > 0 || item.newCards > 0 ? 'due' : 'all'
+                        })
+                      }
+                    >
+                      <Play size={14} /> Review
                     </button>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
-          </div>
-        </div>
+          </section>
+        </>
       )}
 
-      {/* ==================== TAB 2: BROWSE & STUDY DECKS ==================== */}
       {activeTab === 'browse' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          {/* Filters & Mode Strip */}
-          <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <select
-                value={selectedSubject}
-                onChange={(e) => {
-                  setSelectedSubject(e.target.value);
-                  setSelectedTopicId('all');
-                }}
-                style={{
-                  padding: '0.45rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem'
-                }}
-              >
-                <option value="all">All Subjects (22)</option>
-                {subjects.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-
-              <select
-                value={selectedTopicId}
-                onChange={(e) => setSelectedTopicId(e.target.value)}
-                style={{
-                  padding: '0.45rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem',
-                  maxWidth: '230px'
-                }}
-              >
-                <option value="all">All Topics ({availableTopicsForFilter.length})</option>
-                {availableTopicsForFilter.map((t) => (
-                  <option key={t.id} value={t.id}>{t.title}</option>
-                ))}
-              </select>
-
-              <select
-                value={selectedDifficulty}
-                onChange={(e) => setSelectedDifficulty(e.target.value)}
-                style={{
-                  padding: '0.45rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem'
-                }}
-              >
-                <option value="all">All Difficulties</option>
-                <option value="easy">Easy</option>
-                <option value="medium">Medium</option>
-                <option value="hard">Hard</option>
-              </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                style={{
-                  padding: '0.45rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem'
-                }}
-              >
-                <option value="all">All Schedule States</option>
-                <option value="due">Due & Overdue</option>
-                <option value="overdue">Overdue Only</option>
-                <option value="new">New Only</option>
-                <option value="learning">Learning / Relearning</option>
-                <option value="mastered">Mastered</option>
-                <option value="forgotten">Frequently Forgotten</option>
-              </select>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <button
-                type="button"
-                onClick={() => setShuffleSeed(Math.floor(Math.random() * 100000) + 1)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  padding: '0.45rem 0.8rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
-              >
-                <Shuffle size={14} />
-                <span>Shuffle</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setBrowseLayout(browseLayout === 'focus' ? 'grid' : 'focus')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  padding: '0.45rem 0.8rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
-              >
-                {browseLayout === 'focus' ? <LayoutGrid size={14} /> : <Square size={14} />}
-                <span>{browseLayout === 'focus' ? 'Grid View' : 'Focus Card'}</span>
-              </button>
-            </div>
-          </div>
-
-          {filteredBrowseCards.length === 0 ? (
-            <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-              No flashcards match your selected filters. Try resetting status or topic filters.
-            </div>
-          ) : browseLayout === 'focus' ? (
-            <div style={{ maxWidth: '800px', margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
-                <span>Card {Math.min(focusIdx + 1, filteredBrowseCards.length)} of {filteredBrowseCards.length}</span>
-                <span>Use ← / → arrows to navigate • Space to flip</span>
+        <>
+          <section className="surface-card fc-toolbar" aria-label="Browse flashcard filters">
+            <div className="fc-filter-grid">
+              <div className="form-field">
+                <label htmlFor="fc-browse-subject">Subject</label>
+                <select
+                  id="fc-browse-subject"
+                  className="form-select"
+                  value={selectedSubject}
+                  onChange={(e) => {
+                    setSelectedSubject(e.target.value);
+                    setSelectedTopicId('all');
+                  }}
+                >
+                  <option value="all">All Subjects ({subjects.length})</option>
+                  {subjects.map((subject) => (
+                    <option key={subject} value={subject}>
+                      {subject}
+                    </option>
+                  ))}
+                </select>
               </div>
 
+              <div className="form-field">
+                <label htmlFor="fc-browse-topic">Topic</label>
+                <select
+                  id="fc-browse-topic"
+                  className="form-select"
+                  value={selectedTopicId}
+                  onChange={(e) => setSelectedTopicId(e.target.value)}
+                  disabled={browseTopics.length === 0}
+                >
+                  <option value="all">All Topics ({browseTopics.length})</option>
+                  {browseTopics.map((topic) => (
+                    <option key={topic.id} value={topic.id}>
+                      {topic.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="fc-browse-difficulty">Difficulty</label>
+                <select
+                  id="fc-browse-difficulty"
+                  className="form-select"
+                  value={selectedDifficulty}
+                  onChange={(e) => setSelectedDifficulty(e.target.value)}
+                >
+                  <option value="all">All Difficulties</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="fc-browse-status">Schedule Status</label>
+                <select
+                  id="fc-browse-status"
+                  className="form-select"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="due">Due & Overdue</option>
+                  <option value="overdue">Overdue Only</option>
+                  <option value="new">New Cards</option>
+                  <option value="forgotten">Frequently Forgotten</option>
+                  <option value="mastered">Mastered</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="fc-toolbar-bottom">
+              <div className="fc-toolbar-meta">
+                <span>
+                  Showing <strong>{filteredBrowseCards.length}</strong> of {flashcardsData.length} cards
+                </span>
+                {browseFeedback && (
+                  <span className="fc-pill fc-pill--success">{browseFeedback}</span>
+                )}
+              </div>
+
+              <div className="fc-browse-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setShuffleSeed((s) => s + 1)}
+                  disabled={filteredBrowseCards.length <= 1}
+                >
+                  <Shuffle size={15} /> Shuffle
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={handleResetBrowseFilters}
+                >
+                  <RotateCcw size={15} /> Reset
+                </button>
+
+                <div className="tab-strip" role="group" aria-label="Browse card layout">
+                  <button
+                    type="button"
+                    className={`tab-btn${browseLayout === 'focus' ? ' active' : ''}`}
+                    aria-pressed={browseLayout === 'focus'}
+                    onClick={() => setBrowseLayout('focus')}
+                  >
+                    <Square size={14} /> Focus
+                  </button>
+                  <button
+                    type="button"
+                    className={`tab-btn${browseLayout === 'grid' ? ' active' : ''}`}
+                    aria-pressed={browseLayout === 'grid'}
+                    onClick={() => setBrowseLayout('grid')}
+                  >
+                    <LayoutGrid size={14} /> Grid
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {filteredBrowseCards.length === 0 ? (
+            <EmptyState
+              type="content"
+              title="No matching flashcards found"
+              description="Try clearing your subject, difficulty, or schedule status filters to view available cards."
+              actionText="Reset Filters"
+              onAction={handleResetBrowseFilters}
+            />
+          ) : browseLayout === 'focus' && activeFocusCard ? (
+            <div className="fc-focus-wrap">
               <Flashcard
-                card={filteredBrowseCards[Math.min(focusIdx, filteredBrowseCards.length - 1)]}
-                schedule={srsMap[filteredBrowseCards[Math.min(focusIdx, filteredBrowseCards.length - 1)].id] || null}
+                card={activeFocusCard}
+                schedule={schedulesMap[activeFocusCard.id] || null}
                 onRate={handleBrowseRate}
               />
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className="fc-focus-nav">
                 <button
                   type="button"
-                  disabled={focusIdx <= 0}
-                  onClick={() => setFocusIdx((i) => Math.max(0, i - 1))}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    padding: '0.55rem 1rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-color)',
-                    color: focusIdx <= 0 ? 'var(--text-muted)' : 'var(--text-primary)',
-                    fontWeight: 700,
-                    cursor: focusIdx <= 0 ? 'not-allowed' : 'pointer'
-                  }}
+                  className="btn-secondary"
+                  disabled={focusIndex === 0}
+                  onClick={() => setFocusIndex((i) => Math.max(0, i - 1))}
                 >
-                  <ChevronLeft size={16} />
-                  <span>Previous</span>
+                  <ArrowLeft size={16} /> Previous
                 </button>
+
+                <div className="fc-focus-counter">
+                  <strong>
+                    Card {focusIndex + 1} of {filteredBrowseCards.length}
+                  </strong>
+                  <span>Use Left / Right arrows to browse</span>
+                </div>
 
                 <button
                   type="button"
-                  disabled={focusIdx >= filteredBrowseCards.length - 1}
-                  onClick={() => setFocusIdx((i) => Math.min(filteredBrowseCards.length - 1, i + 1))}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    padding: '0.55rem 1rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-color)',
-                    color: focusIdx >= filteredBrowseCards.length - 1 ? 'var(--text-muted)' : 'var(--text-primary)',
-                    fontWeight: 700,
-                    cursor: focusIdx >= filteredBrowseCards.length - 1 ? 'not-allowed' : 'pointer'
-                  }}
+                  className="btn-secondary"
+                  disabled={focusIndex >= filteredBrowseCards.length - 1}
+                  onClick={() => setFocusIndex((i) => Math.min(filteredBrowseCards.length - 1, i + 1))}
                 >
-                  <span>Next</span>
-                  <ChevronRight size={16} />
+                  Next <ArrowRight size={16} />
                 </button>
               </div>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1.5rem' }}>
-              {filteredBrowseCards.map((card) => (
-                <Flashcard
-                  key={card.id}
-                  card={card}
-                  schedule={srsMap[card.id] || null}
-                  onRate={handleBrowseRate}
-                  compact
-                />
-              ))}
-            </div>
+            <>
+              <div className="fc-grid-cards">
+                {visibleGridCards.map((card) => (
+                  <Flashcard
+                    key={card.id}
+                    card={card}
+                    schedule={schedulesMap[card.id] || null}
+                    onRate={handleBrowseRate}
+                    compact
+                  />
+                ))}
+              </div>
+              {visibleGridCount < filteredBrowseCards.length && (
+                <div style={{ display: 'flex', justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setVisibleGridCount((c) => c + GRID_PAGE_SIZE)}
+                  >
+                    Load More Cards ({filteredBrowseCards.length - visibleGridCount} remaining)
+                  </button>
+                </div>
+              )}
+            </>
           )}
-        </div>
+        </>
       )}
 
-      {/* ==================== TAB 3: REVIEW HISTORY ==================== */}
       {activeTab === 'history' && (
-        <div className="glass-panel" style={{ padding: '1.5rem' }}>
-          <h2 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '1rem' }}>
-            Recent Flashcard Review Log
-          </h2>
-
-          {combinedHistoryLogs.length === 0 ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-              No reviews recorded yet. Click &quot;Start Today&apos;s Review&quot; to begin scheduling cards!
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
-              {combinedHistoryLogs.slice(0, 50).map((log, idx) => {
-                const card = cardsById[log.flashcardId];
-                const topic = log.relatedTopicId ? getTopicById(log.relatedTopicId) : null;
-                return (
-                  <div
-                    key={`${log.id}_${idx}`}
-                    style={{
-                      padding: '0.85rem 1rem',
-                      borderRadius: 'var(--radius-md)',
-                      background: 'var(--bg-tertiary)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '0.75rem',
-                      flexWrap: 'wrap'
-                    }}
-                  >
-                    <div style={{ flex: '1 1 280px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.2rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{log.subject}</span>
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                          {new Date(log.reviewedAt).toLocaleString()}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.88rem', fontWeight: 700 }}>
-                        {card?.front || log.flashcardId}
-                      </div>
-                      {topic && (
-                        <Link to={`/topic/${topic.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.75rem', color: 'var(--accent-primary)', marginTop: '0.25rem' }}>
-                          <BookOpen size={12} /> {topic.title}
-                        </Link>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.78rem', fontWeight: 700 }}>
-                      <span style={{
-                        padding: '0.2rem 0.55rem',
-                        borderRadius: 'var(--radius-full)',
-                        background: 'var(--bg-card)',
-                        textTransform: 'uppercase'
-                      }}>
-                        {log.rating}
-                      </span>
-                      <span style={{ color: 'var(--text-secondary)' }}>
-                        Next: {formatIntervalLabel(log.newIntervalDays)}
-                      </span>
-                      {log.syncStatus === 'verified' ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', color: 'var(--accent-success)' }}>
-                          <ShieldCheck size={13} /> Synced
-                        </span>
-                      ) : (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', color: 'var(--accent-warning)' }}>
-                          <WifiOff size={13} /> Local
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <FlashcardHistoryPanel
+          logs={combinedHistoryLogs}
+          cardsById={cardsById}
+          loading={loadingCloud}
+          isAuthenticated={isAuthenticated}
+          onStartReview={() => startReviewSession({ subject: 'all', mode: 'due' })}
+        />
       )}
     </div>
   );

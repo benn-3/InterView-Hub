@@ -1,5 +1,12 @@
-/* Responsive Styles */
-@media (max-width: 1024px) {
+/* Global Responsive Foundation (1440px, 1280px, 768px, 375px) */
+
+@media (max-width: 1440px) {
+  :root {
+    --content-max-width: 1320px;
+  }
+}
+
+@media (max-width: 1280px) {
   :root {
     --sidebar-width: 240px;
     --toc-width: 220px;
@@ -9,5 +16,57 @@
 @media (max-width: 768px) {
   :root {
     --header-height: 56px;
+  }
+
+  .surface-hero {
+    padding: var(--space-5);
+  }
+
+  .tab-strip {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger,
+  .tab-btn {
+    min-height: 40px;
+  }
+
+  [role="dialog"] {
+    max-width: calc(100vw - 1.5rem) !important;
+    max-height: 88dvh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .page-stack {
+    gap: var(--space-5);
+  }
+
+  .surface-card,
+  .surface-hero {
+    padding: var(--space-4);
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .safe-grid,
+  .safe-grid-sm,
+  .safe-grid-lg {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .page-header {
+    gap: var(--space-3);
   }
 }

@@ -10,18 +10,18 @@ import {
   ChevronDown,
   ChevronUp,
   WifiOff,
-  Loader2,
   ShieldCheck,
-  HelpCircle
+  HelpCircle,
 } from 'lucide-react';
 import { quizApi } from '../../services/api';
 import { CURRICULUM_SUBJECTS } from '../../contentRegistry';
 import { formatTimer } from '../../utils/quizEngine';
 import {
   getPendingQuizSubmissions,
-  removePendingQuizSubmission
+  removePendingQuizSubmission,
 } from '../../utils/storage';
 import ProgressBar from '../common/ProgressBar';
+import '../../styles/mcqs.css';
 
 export default function QuizHistoryPanel({ refreshKey = 0 }) {
   const [analytics, setAnalytics] = useState(null);
@@ -31,7 +31,6 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Expandable attempt details
   const [expandedId, setExpandedId] = useState(null);
   const [attemptDetails, setAttemptDetails] = useState({});
   const [loadingDetailId, setLoadingDetailId] = useState(null);
@@ -41,7 +40,6 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
       setLoading(true);
       setErrorMsg('');
 
-      // Flush any offline-queued submissions before loading server history & analytics
       const pending = getPendingQuizSubmissions();
       if (pending.length > 0) {
         for (const item of pending) {
@@ -51,7 +49,6 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
               removePendingQuizSubmission(item.submissionId);
             }
           } catch {
-            // Stop flushing on first failure; remaining items stay queued
             break;
           }
         }
@@ -59,7 +56,7 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
 
       const [analyticsRes, historyRes] = await Promise.all([
         quizApi.getAnalytics(),
-        quizApi.getHistory(page, subjectFilter, 8)
+        quizApi.getHistory(page, subjectFilter, 8),
       ]);
       if (analyticsRes?.success) {
         setAnalytics(analyticsRes.analytics);
@@ -69,10 +66,10 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
           attempts: historyRes.attempts || [],
           page: historyRes.page || 1,
           totalPages: historyRes.totalPages || 1,
-          total: historyRes.total || 0
+          total: historyRes.total || 0,
         });
       }
-    } catch (err) {
+    } catch {
       setErrorMsg('Unable to reach backend quiz history (offline or session not active).');
     } finally {
       setLoading(false);
@@ -106,107 +103,123 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
 
   if (loading && !analytics) {
     return (
-      <div className="glass-panel" style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-        <Loader2 size={24} style={{ marginBottom: '0.5rem' }} />
-        <div>Loading quiz history &amp; analytics...</div>
+      <div className="page-stack" role="status" aria-live="polite" aria-label="Loading quiz history and analytics">
+        <div className="mcq-stats-strip">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="kpi-tile">
+              <div className="route-loader-bar" style={{ height: '56px' }} />
+            </div>
+          ))}
+        </div>
+        <div className="route-loader-card" style={{ height: '180px' }} />
       </div>
     );
   }
 
   if (errorMsg) {
     return (
-      <div className="glass-panel" style={{ padding: '2rem', display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--accent-warning)' }}>
-        <WifiOff size={20} />
-        <span style={{ fontSize: '0.9rem' }}>{errorMsg}</span>
+      <div className="status-banner status-banner--warning" role="status">
+        <WifiOff size={18} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+        <span style={{ flex: 1 }}>{errorMsg}</span>
+        <button type="button" className="btn-secondary" style={{ minHeight: '32px' }} onClick={fetchHistoryAndAnalytics}>
+          Retry
+        </button>
       </div>
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-      {/* Overall Analytics Strip */}
+    <div className="page-stack" style={{ gap: 'var(--space-6)' }}>
       {analytics && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
-          <div className="glass-panel" style={{ padding: '1.25rem' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700 }}>ASSESSMENTS TAKEN</div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>{analytics.totalAttempts}</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-              {analytics.verifiedAttempts} verified{analytics.unverifiedAttempts > 0 ? ` • ${analytics.unverifiedAttempts} unverified` : ''}
-            </div>
+        <div className="mcq-stats-strip">
+          <div className="kpi-tile">
+            <span className="kpi-label">Assessments Taken</span>
+            <span className="kpi-value">{analytics.totalAttempts}</span>
+            <span className="kpi-sub" style={{ fontSize: '0.75rem' }}>
+              {analytics.verifiedAttempts} verified
+              {analytics.unverifiedAttempts > 0 ? ` • ${analytics.unverifiedAttempts} unverified` : ''}
+            </span>
           </div>
 
-          <div className="glass-panel" style={{ padding: '1.25rem' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--accent-primary)', fontWeight: 700 }}>AVERAGE SCORE</div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>{analytics.averageScore}%</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+          <div className="kpi-tile">
+            <span className="kpi-label" style={{ color: 'var(--accent-primary)' }}>Average Score</span>
+            <span className="kpi-value">{analytics.averageScore}%</span>
+            <span className="kpi-sub" style={{ fontSize: '0.75rem' }}>
               Across {analytics.totalQuestionsAnswered} graded questions
-            </div>
+            </span>
           </div>
 
-          <div className="glass-panel" style={{ padding: '1.25rem' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--accent-success)', fontWeight: 700 }}>BEST SCORE</div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--accent-success)', marginTop: '0.25rem' }}>
+          <div className="kpi-tile">
+            <span className="kpi-label" style={{ color: 'var(--status-success-text)' }}>Best Score</span>
+            <span className="kpi-value" style={{ color: 'var(--status-success-text)' }}>
               {analytics.bestScore}%
-            </div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <Trophy size={12} color="#eab308" /> Personal best
-            </div>
+            </span>
+            <span className="kpi-sub" style={{ fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              <Trophy size={12} color="var(--status-warning-text)" aria-hidden="true" /> Personal best
+            </span>
           </div>
 
-          <div className="glass-panel" style={{ padding: '1.25rem' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--accent-secondary)', fontWeight: 700 }}>OVERALL ACCURACY</div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 800, marginTop: '0.25rem' }}>{analytics.overallAccuracy}%</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+          <div className="kpi-tile">
+            <span className="kpi-label" style={{ color: 'var(--accent-secondary)' }}>Overall Accuracy</span>
+            <span className="kpi-value">{analytics.overallAccuracy}%</span>
+            <span className="kpi-sub" style={{ fontSize: '0.75rem' }}>
               {analytics.totalCorrectAnswers} / {analytics.totalQuestionsAnswered} correct
-            </div>
+            </span>
           </div>
         </div>
       )}
 
-      {/* Difficulty & Subject Performance */}
       {analytics && (analytics.subjectBreakdown?.length > 0 || analytics.totalQuestionsAnswered > 0) && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
-          {/* Difficulty Breakdown */}
-          <div className="glass-panel" style={{ padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <BarChart3 size={18} color="var(--accent-primary)" />
+        <div className="safe-grid-lg">
+          <section className="surface-card" aria-labelledby="hist-diff-heading">
+            <h3 id="hist-diff-heading" style={{ fontSize: 'var(--text-card-title)', fontWeight: 700, marginBottom: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <BarChart3 size={17} color="var(--accent-primary)" aria-hidden="true" />
               <span>Difficulty Accuracy</span>
             </h3>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               {['easy', 'medium', 'hard'].map((lvl) => {
                 const stat = analytics.difficultyBreakdown?.[lvl] || { attempted: 0, correct: 0, accuracy: 0 };
-                const color = lvl === 'easy' ? 'var(--accent-success)' : lvl === 'medium' ? 'var(--accent-warning)' : 'var(--accent-danger)';
+                const color =
+                  lvl === 'easy'
+                    ? 'var(--accent-success)'
+                    : lvl === 'medium'
+                    ? 'var(--accent-warning)'
+                    : 'var(--accent-danger)';
                 return (
                   <div key={lvl}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.25rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-supporting)', marginBottom: '0.25rem' }}>
                       <span style={{ textTransform: 'capitalize', fontWeight: 600 }}>{lvl}</span>
                       <span style={{ color: 'var(--text-secondary)' }}>
                         {stat.correct}/{stat.attempted} ({stat.accuracy}%)
                       </span>
                     </div>
-                    <ProgressBar progress={stat.accuracy} height={7} color={color} />
+                    <ProgressBar
+                      progress={stat.accuracy}
+                      height={7}
+                      color={color}
+                      ariaLabel={`${lvl} difficulty accuracy ${stat.accuracy}%`}
+                    />
                   </div>
                 );
               })}
             </div>
-          </div>
+          </section>
 
-          {/* Subject Breakdown */}
-          <div className="glass-panel" style={{ padding: '1.5rem' }}>
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '1rem' }}>
+          <section className="surface-card" aria-labelledby="hist-subj-heading">
+            <h3 id="hist-subj-heading" style={{ fontSize: 'var(--text-card-title)', fontWeight: 700, marginBottom: 'var(--space-4)' }}>
               Subject Accuracy
             </h3>
 
             {analytics.subjectBreakdown.length === 0 ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              <p style={{ fontSize: 'var(--text-supporting)', color: 'var(--text-muted)' }}>
                 Complete an assessment to view per-subject performance.
               </p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', maxHeight: '240px', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: '240px', overflowY: 'auto' }}>
                 {analytics.subjectBreakdown.map((subj) => (
                   <div key={subj.subject}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.25rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-supporting)', marginBottom: '0.25rem' }}>
                       <span style={{ fontWeight: 600 }}>{subj.subject}</span>
                       <span style={{ color: 'var(--text-secondary)' }}>
                         {subj.correct}/{subj.attempted} ({subj.accuracy}%)
@@ -216,101 +229,98 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
                       progress={subj.accuracy}
                       height={7}
                       color={subj.accuracy >= 70 ? 'var(--accent-success)' : 'var(--accent-primary)'}
+                      ariaLabel={`${subj.subject} accuracy ${subj.accuracy}%`}
                     />
                   </div>
                 ))}
               </div>
             )}
-          </div>
+          </section>
         </div>
       )}
 
       {/* Paginated Assessment History */}
-      <div className="glass-panel" style={{ padding: '1.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+      <section className="surface-card" aria-labelledby="hist-list-heading">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>
+            <h3 id="hist-list-heading" style={{ fontSize: 'var(--text-section-title)', fontWeight: 700 }}>
               Assessment History ({history.total})
             </h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
+            <p style={{ fontSize: 'var(--text-meta)', color: 'var(--text-muted)' }}>
               Server-graded assessment attempts sorted newest first
             </p>
           </div>
 
-          <select
-            value={subjectFilter}
-            onChange={(e) => {
-              setSubjectFilter(e.target.value);
-              setPage(1);
-            }}
-            style={{
-              padding: '0.45rem 0.85rem',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-tertiary)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-primary)',
-              fontSize: '0.85rem'
-            }}
-          >
-            <option value="all">All Subjects</option>
-            <option value="All Subjects">Mixed (All Subjects)</option>
-            {CURRICULUM_SUBJECTS.map((s) => (
-              <option key={s.slug} value={s.shortTitle}>
-                {s.shortTitle}
-              </option>
-            ))}
-          </select>
+          <div className="form-field" style={{ minWidth: '190px' }}>
+            <label htmlFor="quiz-history-subject" className="sr-only">Filter history by subject</label>
+            <select
+              id="quiz-history-subject"
+              className="form-select"
+              value={subjectFilter}
+              onChange={(e) => {
+                setSubjectFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">All Subjects</option>
+              <option value="All Subjects">Mixed (All Subjects)</option>
+              {CURRICULUM_SUBJECTS.map((s) => (
+                <option key={s.slug} value={s.shortTitle}>
+                  {s.shortTitle}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {history.attempts.length === 0 ? (
-          <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-            No saved assessments found yet. Switch to &quot;Timed Assessment&quot; to take your first quiz!
+          <div style={{ padding: 'var(--space-6)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-supporting)' }}>
+            No saved assessments found yet. Switch to &ldquo;Timed Assessment&rdquo; to take your first quiz.
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             {history.attempts.map((a) => {
               const isExpanded = expandedId === a.id;
               const detail = attemptDetails[a.id];
 
               return (
-                <div
-                  key={a.id}
-                  style={{
-                    padding: '1rem 1.15rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-tertiary)',
-                    border: '1px solid var(--border-color)'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <div key={a.id} className="mcq-attempt-row">
+                  <div className="mcq-attempt-head">
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>{a.subject}</span>
-                        <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', padding: '0.15rem 0.5rem', borderRadius: 'var(--radius-full)', background: 'var(--accent-primary-light)', color: 'var(--accent-primary)' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>{a.subject}</span>
+                        <span className="mcq-pill mcq-pill--info" style={{ textTransform: 'uppercase' }}>
                           {a.isTimed || a.mode === 'timed' ? 'Timed' : a.mode === 'assessment' ? 'Untimed' : a.mode}
                         </span>
                         {a.timedOut && (
-                          <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', padding: '0.15rem 0.5rem', borderRadius: 'var(--radius-full)', background: 'var(--accent-warning-light)', color: 'var(--accent-warning)' }}>
+                          <span className="mcq-pill mcq-pill--warning" style={{ textTransform: 'uppercase' }}>
                             Timed Out
                           </span>
                         )}
                         {a.gradingStatus === 'verified' && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontSize: '0.72rem', color: 'var(--accent-success)', fontWeight: 700 }}>
-                            <ShieldCheck size={12} /> Verified
+                          <span className="mcq-pill mcq-pill--success">
+                            <ShieldCheck size={12} aria-hidden="true" /> Verified
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.25rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                         <span>{new Date(a.completedAt).toLocaleString()}</span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                          <Clock size={12} /> {formatTimer(a.durationSeconds)}
+                          <Clock size={12} aria-hidden="true" /> {formatTimer(a.durationSeconds)}
                         </span>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                       <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontSize: '1.15rem', fontWeight: 800, color: a.scorePercentage >= 70 ? 'var(--accent-success)' : 'var(--text-primary)' }}>
+                        <div
+                          style={{
+                            fontSize: '1.15rem',
+                            fontWeight: 800,
+                            fontVariantNumeric: 'tabular-nums',
+                            color: a.scorePercentage >= 70 ? 'var(--status-success-text)' : 'var(--text-primary)',
+                          }}
+                        >
                           {a.scorePercentage}%
                         </div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -320,68 +330,45 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
 
                       <button
                         type="button"
+                        className="btn-secondary"
+                        style={{ minHeight: '32px', padding: '0.25rem 0.65rem', fontSize: '0.78rem' }}
                         onClick={() => handleToggleDetail(a.id)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.3rem',
-                          padding: '0.4rem 0.75rem',
-                          borderRadius: 'var(--radius-sm)',
-                          background: 'var(--bg-card)',
-                          border: '1px solid var(--border-color)',
-                          color: 'var(--text-primary)',
-                          fontSize: '0.78rem',
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
+                        aria-expanded={isExpanded}
                       >
                         <span>Details</span>
-                        {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
                       </button>
                     </div>
                   </div>
 
                   {isExpanded && (
-                    <div style={{ marginTop: '0.9rem', paddingTop: '0.9rem', borderTop: '1px solid var(--border-color)' }}>
+                    <div style={{ paddingTop: 'var(--space-3)', borderTop: '1px solid var(--border-color)' }}>
                       {loadingDetailId === a.id ? (
-                        <div style={{ fontSize: '0.825rem', color: 'var(--text-muted)' }}>Loading question breakdown...</div>
+                        <div style={{ fontSize: 'var(--text-meta)', color: 'var(--text-muted)' }}>
+                          Loading question breakdown...
+                        </div>
                       ) : detail?.answers?.length > 0 ? (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                           {detail.answers.map((ans, idx) => {
                             const isUnanswered = ans.isUnanswered || ans.selectedOption < 0;
-                            const badgeBg = ans.isCorrect
-                              ? 'var(--accent-success-light)'
+                            const pillClass = ans.isCorrect
+                              ? 'mcq-pill--success'
                               : isUnanswered
-                              ? 'var(--bg-card)'
-                              : 'var(--accent-danger-light)';
-                            const badgeColor = ans.isCorrect
-                              ? 'var(--accent-success)'
-                              : isUnanswered
-                              ? 'var(--text-muted)'
-                              : 'var(--accent-danger)';
+                              ? 'mcq-pill--neutral'
+                              : 'mcq-pill--danger';
                             return (
                               <span
                                 key={`${ans.questionId}_${idx}`}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '0.25rem',
-                                  padding: '0.25rem 0.55rem',
-                                  borderRadius: 'var(--radius-sm)',
-                                  fontSize: '0.75rem',
-                                  fontWeight: 700,
-                                  background: badgeBg,
-                                  color: badgeColor,
-                                  border: isUnanswered ? '1px solid var(--border-color)' : 'none'
-                                }}
+                                className={`mcq-pill ${pillClass}`}
+                                style={{ borderRadius: 'var(--radius-sm)' }}
                                 title={isUnanswered ? 'Unanswered' : ans.isCorrect ? 'Correct' : 'Incorrect'}
                               >
                                 {ans.isCorrect ? (
-                                  <CheckCircle2 size={12} />
+                                  <CheckCircle2 size={12} aria-hidden="true" />
                                 ) : isUnanswered ? (
-                                  <HelpCircle size={12} />
+                                  <HelpCircle size={12} aria-hidden="true" />
                                 ) : (
-                                  <XCircle size={12} />
+                                  <XCircle size={12} aria-hidden="true" />
                                 )}
                                 <span>{ans.questionId}</span>
                               </span>
@@ -389,7 +376,7 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
                           })}
                         </div>
                       ) : (
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        <div style={{ fontSize: 'var(--text-meta)', color: 'var(--text-muted)' }}>
                           Summary attempt record (no per-question answer breakdown stored).
                         </div>
                       )}
@@ -401,55 +388,36 @@ export default function QuizHistoryPanel({ refreshKey = 0 }) {
           </div>
         )}
 
-        {/* Pagination */}
         {history.totalPages > 1 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem' }}>
+          <div className="mcq-pagination">
             <button
               type="button"
+              className="btn-secondary"
+              style={{ minHeight: '34px' }}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.3rem',
-                padding: '0.4rem 0.85rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: page <= 1 ? 'var(--text-muted)' : 'var(--text-primary)',
-                cursor: page <= 1 ? 'not-allowed' : 'pointer',
-                fontSize: '0.825rem'
-              }}
             >
-              <ChevronLeft size={14} /> Prev
+              <ChevronLeft size={14} aria-hidden="true" />
+              <span>Prev</span>
             </button>
 
-            <span style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+            <span style={{ fontSize: 'var(--text-supporting)', color: 'var(--text-secondary)', fontWeight: 600 }}>
               Page {history.page} of {history.totalPages}
             </span>
 
             <button
               type="button"
+              className="btn-secondary"
+              style={{ minHeight: '34px' }}
               onClick={() => setPage((p) => Math.min(history.totalPages, p + 1))}
               disabled={page >= history.totalPages}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.3rem',
-                padding: '0.4rem 0.85rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: page >= history.totalPages ? 'var(--text-muted)' : 'var(--text-primary)',
-                cursor: page >= history.totalPages ? 'not-allowed' : 'pointer',
-                fontSize: '0.825rem'
-              }}
             >
-              Next <ChevronRight size={14} />
+              <span>Next</span>
+              <ChevronRight size={14} aria-hidden="true" />
             </button>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

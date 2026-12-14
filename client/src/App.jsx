@@ -5,6 +5,7 @@ import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/Login';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 
 const NotFound = lazy(() => import('./pages/NotFound'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -29,15 +30,19 @@ const LearningHub = lazy(() => import('./pages/LearningHub'));
 
 function RouteLoader() {
   return (
-    <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-      Loading module...
+    <div className="route-loader" role="status" aria-live="polite" aria-label="Loading module">
+      <div className="route-loader-bar" style={{ width: '38%', height: '24px' }} />
+      <div className="route-loader-bar" style={{ width: '62%' }} />
+      <div className="route-loader-card" />
+      <div className="route-loader-card" />
     </div>
   );
 }
 
 export default function App() {
   return (
-    <AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
       <BrowserRouter>
         <Suspense fallback={<RouteLoader />}>
           <Routes>
@@ -82,5 +87,6 @@ export default function App() {
         </Suspense>
       </BrowserRouter>
     </AuthProvider>
+    </ThemeProvider>
   );
 }

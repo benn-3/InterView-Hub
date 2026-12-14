@@ -1,6 +1,13 @@
-import React, { useRef } from 'react';
-import { RotateCcw, Copy, Check } from 'lucide-react';
-import { SUPPORTED_LANGUAGES } from '../../../../shared/data/codingBank';
+import React, { useRef, useState } from 'react';
+import { RotateCcw, Copy, Check, Type } from 'lucide-react';
+import { SUPPORTED_LANGUAGES } from '../../../../shared/data/codingBank.js';
+import { useTheme } from '../../context/ThemeContext';
+
+const FONT_SIZE_OPTIONS = [
+  { id: 'sm', label: '13px', className: 'cd-font-sm' },
+  { id: 'md', label: '14px', className: 'cd-font-md' },
+  { id: 'lg', label: '16px', className: 'cd-font-lg' }
+];
 
 export default function CodeEditorPane({
   language,
@@ -10,12 +17,26 @@ export default function CodeEditorPane({
   onResetTemplate,
   onRunShortcut,
   readOnly = false,
+  supportedLanguages = SUPPORTED_LANGUAGES
 }) {
-  const [copied, setCopied] = React.useState(false);
+  const { theme } = useTheme();
+  const [copied, setCopied] = useState(false);
+  const [fontSizeIdx, setFontSizeIdx] = useState(1); // default 14px (md)
   const gutterRef = useRef(null);
   const textareaRef = useRef(null);
 
-  const lineCount = Math.max(12, String(code || '').split('\n').length);
+  const lines = String(code || '').split('\n');
+  const lineCount = Math.max(12, lines.length);
+  const charCount = String(code || '').length;
+  const activeFont = FONT_SIZE_OPTIONS[fontSizeIdx] || FONT_SIZE_OPTIONS[1];
+  const languageChoices =
+    Array.isArray(supportedLanguages) && supportedLanguages.length > 0
+      ? SUPPORTED_LANGUAGES.filter((l) =>
+          typeof supportedLanguages[0] === 'string'
+            ? supportedLanguages.includes(l.id)
+            : true
+        )
+      : SUPPORTED_LANGUAGES;
 
   const handleScroll = () => {
     if (gutterRef.current && textareaRef.current) {
@@ -30,17 +51,21 @@ export default function CodeEditorPane({
       return;
     }
 
+    if (readOnly) return;
+
     if (e.key === 'Tab') {
       e.preventDefault();
       const el = textareaRef.current;
       if (!el) return;
       const start = el.selectionStart;
       const end = el.selectionEnd;
-      const indent = language === 'python' || language === 'java' || language === 'cpp' ? '    ' : '  ';
+      const indent =
+        language === 'python' || language === 'java' || language === 'cpp' ? '    ' : '  ';
       const next = code.slice(0, start) + indent + code.slice(end);
       onCodeChange(next);
       requestAnimationFrame(() => {
-        el.selectionStart = el.selectionEnd = start + indent.length;
+        el.selectionStart = start + indent.length;
+        el.selectionEnd = start + indent.length;
       });
       return;
     }
@@ -52,13 +77,16 @@ export default function CodeEditorPane({
       const lineStart = code.lastIndexOf('\n', start - 1) + 1;
       const currentLine = code.slice(lineStart, start);
       const leading = currentLine.match(/^(\s*)/)?.[1] || '';
-      if (leading) {
+      if (leading || currentLine.trimEnd().endsWith('{') || currentLine.trimEnd().endsWith(':')) {
         e.preventDefault();
-        const extra = currentLine.trimEnd().endsWith('{') || currentLine.trimEnd().endsWith(':') ? '  ' : '';
+        const extra =
+          currentLine.trimEnd().endsWith('{') || currentLine.trimEnd().endsWith(':') ? '  ' : '';
         const next = code.slice(0, start) + '\n' + leading + extra + code.slice(el.selectionEnd);
         onCodeChange(next);
         requestAnimationFrame(() => {
-          el.selectionStart = el.selectionEnd = start + 1 + leading.length + extra.length;
+          const cursorPos = start + 1 + leading.length + extra.length;
+          el.selectionStart = cursorPos;
+          el.selectionEnd = cursorPos;
         });
       }
     }
@@ -70,104 +98,109 @@ export default function CodeEditorPane({
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // ignore clipboard errors
+      // Ignore clipboard failures in restricted contexts
     }
   };
 
+  const cycleFontSize = () => {
+    setFontSizeIdx((prev) => (prev + 1) % FONT_SIZE_OPTIONS.length);
+  };
+
   return (
-    <div className="coding-editor-wrapper">
-      <div className="coding-editor-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <label htmlFor="coding-lang-select" style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+    <div className={`cd-editor-wrapper ${activeFont.className}`}>
+      <div className="cd-editor-toolbar">
+        <div className="cd-editor-group">
+          <label htmlFor="coding-lang-select" className="cd-editor-label">
             Language:
           </label>
           <select
             id="coding-lang-select"
+            className="cd-editor-select"
             value={language}
             onChange={(e) => onLanguageChange(e.target.value)}
             disabled={readOnly}
-            style={{
-              padding: '0.35rem 0.65rem',
-              borderRadius: '8px',
-              background: 'var(--bg-primary)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-primary)',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-            }}
           >
-            {SUPPORTED_LANGUAGES.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.label}
+            {languageChoices.map((lang) => (
+              <option key={lang.id} value={lang.id}>
+                {lang.label}
               </option>
             ))}
           </select>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div className="cd-editor-group">
           <button
             type="button"
+            className="cd-editor-toolbtn"
+            onClick={cycleFontSize}
+            title="Cycle editor font size"
+            aria-label={`Change editor font size (current ${activeFont.label})`}
+          >
+            <Type size={13} aria-hidden="true" />
+            <span>{activeFont.label}</span>
+          </button>
+
+          <button
+            type="button"
+            className="cd-editor-toolbtn"
             onClick={handleCopy}
             title="Copy source code"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.3rem',
-              padding: '0.32rem 0.65rem',
-              borderRadius: '8px',
-              background: 'var(--bg-primary)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-secondary)',
-              fontSize: '0.78rem',
-              fontWeight: 600,
-            }}
+            aria-label={copied ? 'Source code copied to clipboard' : 'Copy source code'}
           >
-            {copied ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? (
+              <Check size={13} style={{ color: 'var(--status-success-text)' }} aria-hidden="true" />
+            ) : (
+              <Copy size={13} aria-hidden="true" />
+            )}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
 
           {onResetTemplate && (
             <button
               type="button"
+              className="cd-editor-toolbtn"
               onClick={onResetTemplate}
               disabled={readOnly}
-              title="Reset to starter template"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.3rem',
-                padding: '0.32rem 0.65rem',
-                borderRadius: '8px',
-                background: 'var(--bg-primary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-secondary)',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-              }}
+              title="Reset code to starter template"
             >
-              <RotateCcw size={13} /> Reset
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>Reset</span>
             </button>
           )}
         </div>
       </div>
 
-      <div className="coding-editor-body">
-        <div ref={gutterRef} className="coding-gutter" aria-hidden="true">
-          {Array.from({ length: lineCount }, (_, i) => (
-            <div key={i + 1}>{i + 1}</div>
+      <div className="cd-editor-body">
+        <div ref={gutterRef} className="cd-gutter" aria-hidden="true">
+          {Array.from({ length: lineCount }, (_, idx) => (
+            <div key={idx + 1}>{idx + 1}</div>
           ))}
         </div>
+
         <textarea
           ref={textareaRef}
-          className="coding-textarea"
+          className="cd-textarea"
           value={code}
           onChange={(e) => onCodeChange(e.target.value)}
           onScroll={handleScroll}
           onKeyDown={handleKeyDown}
           readOnly={readOnly}
           spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          placeholder="// Write your solution here..."
           aria-label="Source code editor"
         />
+      </div>
+
+      <div className="cd-editor-statusbar">
+        <span>
+          {lines.length} line{lines.length === 1 ? '' : 's'} · {charCount} chars
+        </span>
+        <span>
+          Theme: {theme === 'light' ? 'Light' : 'Dark'} · Tab indents · Ctrl+Enter runs
+        </span>
       </div>
     </div>
   );

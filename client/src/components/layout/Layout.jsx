@@ -4,21 +4,16 @@ import Sidebar from '../navigation/Sidebar';
 import Header from '../navigation/Header';
 import SearchModal from '../common/SearchModal';
 import Footer from './Footer';
-import { getTheme, setTheme } from '../../utils/storage';
+import { useTheme } from '../../context/ThemeContext';
 import './Layout.css';
 
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [theme, setCurrentTheme] = useState(() => getTheme());
+  const { theme, toggleTheme } = useTheme();
 
-  useEffect(() => {
-    // Set initial theme attribute on mount
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
-
-  // Global Ctrl + K listener
+  // Global Ctrl + K / Cmd + K shortcut
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -30,29 +25,22 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleToggleTheme = () => {
-    const newTheme = theme === 'dark' ? 'light' : 'dark';
-    setCurrentTheme(newTheme);
-    setTheme(newTheme);
-  };
-
   return (
     <div className="app-layout">
-      {/* Persistent / Collapsible Sidebar */}
       <Sidebar
         collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed(!collapsed)}
+        onToggleCollapse={() => setCollapsed((prev) => !prev)}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />
 
-      {/* Main Content Area */}
       <div className={`main-wrapper ${collapsed ? 'sidebar-collapsed' : ''}`}>
         <Header
+          mobileOpen={mobileOpen}
           onOpenMobile={() => setMobileOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
           theme={theme}
-          onToggleTheme={handleToggleTheme}
+          onToggleTheme={toggleTheme}
         />
 
         <main className="content-container">
@@ -62,7 +50,6 @@ export default function Layout() {
         <Footer />
       </div>
 
-      {/* Global Search Modal */}
       <SearchModal
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}

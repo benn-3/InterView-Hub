@@ -1,8 +1,8 @@
 .header {
   height: var(--header-height);
   background: var(--bg-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-color);
   position: sticky;
   top: 0;
@@ -10,83 +10,107 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1.5rem;
+  gap: var(--space-4);
+  padding: 0 var(--space-6);
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
 .mobile-menu-btn {
   display: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
   color: var(--text-secondary);
-  padding: 0.4rem;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  flex-shrink: 0;
 }
 
 .mobile-menu-btn:hover {
   color: var(--text-primary);
+  border-color: var(--border-light);
 }
 
 .header-title {
-  font-size: 1.125rem;
+  font-family: var(--font-heading);
+  font-size: 1rem;
   font-weight: 700;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-center {
   flex: 1;
-  max-width: 480px;
-  margin: 0 1.5rem;
+  max-width: 440px;
+  margin: 0 var(--space-4);
 }
 
 .search-trigger-btn {
   width: 100%;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.5rem 0.85rem;
+  gap: var(--space-3);
+  padding: 0.4rem var(--space-3);
   border-radius: var(--radius-md);
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
   color: var(--text-muted);
-  font-size: 0.875rem;
-  transition: all var(--transition-fast);
+  font-size: var(--text-supporting);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .search-trigger-btn:hover {
   border-color: var(--border-light);
-  background: var(--bg-card);
+  background: var(--bg-card-hover);
   color: var(--text-secondary);
 }
 
 .search-hint {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.search-hint span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kbd-shortcut {
-  font-size: 0.75rem;
-  padding: 0.15rem 0.45rem;
-  border-radius: 4px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border-light);
-  color: var(--text-secondary);
+  font-size: 0.72rem;
+  padding: 0.12rem 0.42rem;
+  border-radius: var(--radius-xs);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
   font-family: var(--font-mono);
+  flex-shrink: 0;
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-2);
+  flex-shrink: 0;
 }
 
+.header-icon-btn,
 .theme-toggle-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 36px;
@@ -95,12 +119,18 @@
   color: var(--text-secondary);
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  transition: all var(--transition-fast);
+  transition: border-color var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
 }
 
+.header-icon-btn:hover,
 .theme-toggle-btn:hover {
   color: var(--text-primary);
   border-color: var(--border-light);
+  background: var(--bg-card-hover);
+}
+
+.mobile-search-btn {
+  display: none;
 }
 
 .avatar-badge {
@@ -117,7 +147,7 @@
   width: 30px;
   height: 30px;
   border-radius: var(--radius-full);
-  background: linear-gradient(135deg, var(--accent-secondary) 0%, var(--accent-primary) 100%);
+  background: var(--accent-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -134,14 +164,29 @@
 
 @media (max-width: 768px) {
   .mobile-menu-btn {
-    display: flex;
+    display: inline-flex;
   }
+
   .header {
-    padding: 0 1rem;
+    padding: 0 var(--space-4);
+    gap: var(--space-2);
   }
+
   .header-center {
     display: none;
   }
+
+  .mobile-search-btn {
+    display: inline-flex;
+    width: 38px;
+    height: 38px;
+  }
+
+  .theme-toggle-btn {
+    width: 38px;
+    height: 38px;
+  }
+
   .avatar-name {
     display: none;
   }
