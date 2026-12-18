@@ -14,8 +14,8 @@ import {
   Focus,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { mcqsData } from '../data/mcqs';
-import { CURRICULUM_SUBJECTS, matchesSubject } from '../contentRegistry';
+import { matchesSubject } from '../contentRegistry';
+import { usePublishedContent } from '../hooks/usePublishedContent';
 import { getMCQProgress, saveMCQAttempt } from '../utils/storage';
 import { quizApi } from '../services/api';
 import { useProgress } from '../hooks/useProgress';
@@ -59,32 +59,55 @@ export default function MCQsPage() {
   }, [urlSubject]);
 
   const progress = useProgress();
-  const mcqProgress = getMCQProgress();
+  const [mcqProgress, setMcqProgress] = useState(() => getMCQProgress());
   const attemptedMap = mcqProgress.attempted || {};
 
-  // Build subject browse metrics strictly from canonical mcqsData + attemptedMap
+  const {
+    items: mcqsData,
+    loading: loadingMcqs,
+    error: mcqsError,
+    reload: reloadMcqs,
+  } = usePublishedContent('mcqs', { limit: 500 });
+
+  const {
+    items: rawSubjects,
+    loading: loadingSubjects,
+  } = usePublishedContent('subjects', { limit: 100 });
+
+  const publishedSubjects = useMemo(() => {
+    return rawSubjects.map((s) => ({
+      slug: s.slug || s.id || s.itemId,
+      shortTitle: s.shortTitle || s.title,
+      title: s.title,
+      category: s.category || 'Core CS',
+    }));
+  }, [rawSubjects]);
+
+  // Build subject browse metrics strictly from runtime published mcqs + attemptedMap
   const subjectCards = useMemo(() => {
-    return CURRICULUM_SUBJECTS.map((subj) => {
-      const pool = mcqsData.filter((m) => matchesSubject(m.subject, subj.slug));
-      let attemptedCount = 0;
-      let correctCount = 0;
-      for (const m of pool) {
-        const rec = attemptedMap[m.id];
-        if (rec) {
-          attemptedCount += 1;
-          if (rec.isCorrect) correctCount += 1;
+    return publishedSubjects
+      .map((subj) => {
+        const pool = mcqsData.filter((m) => matchesSubject(m.subject, subj.slug));
+        let attemptedCount = 0;
+        let correctCount = 0;
+        for (const m of pool) {
+          const rec = attemptedMap[m.id];
+          if (rec) {
+            attemptedCount += 1;
+            if (rec.isCorrect) correctCount += 1;
+          }
         }
-      }
-      return {
-        slug: subj.slug,
-        shortTitle: subj.shortTitle,
-        category: subj.category,
-        totalCount: pool.length,
-        attemptedCount,
-        accuracy: attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : null,
-      };
-    }).filter((s) => s.totalCount > 0);
-  }, [attemptedMap]);
+        return {
+          slug: subj.slug,
+          shortTitle: subj.shortTitle,
+          category: subj.category,
+          totalCount: pool.length,
+          attemptedCount,
+          accuracy: attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : null,
+        };
+      })
+      .filter((s) => s.totalCount > 0);
+  }, [publishedSubjects, mcqsData, attemptedMap]);
 
   const filteredMCQs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -102,7 +125,7 @@ export default function MCQsPage() {
       }
       return true;
     });
-  }, [selectedSubject, selectedDifficulty, statusFilter, searchQuery, attemptedMap]);
+  }, [mcqsData, selectedSubject, selectedDifficulty, statusFilter, searchQuery, attemptedMap]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -134,19 +157,29 @@ export default function MCQsPage() {
     [searchParams, setSearchParams]
   );
 
-  const handleAttempt = (questionId, selectedIdx, isCorrect) => {
-    saveMCQAttempt(questionId, selectedIdx, isCorrect);
+  const handleAttempt = async (questionId, selectedIdx) => {
     const questionObj = mcqsData.find((m) => m.id === questionId);
-    quizApi
-      .saveAttempt({
+    try {
+      const res = await quizApi.saveAttempt({
         quizId: `mcq_${questionId}`,
         subject: questionObj?.subject || (selectedSubject !== 'all' ? selectedSubject : 'MCQs'),
         mode: 'practice',
         totalQuestions: 1,
         answers: [{ questionId, selectedOption: selectedIdx }],
-      })
-      .catch(() => {});
-    progress.refresh();
+      });
+      const grading = res?.grading || {};
+      const verifiedCorrect = Boolean(grading.isCorrect);
+      saveMCQAttempt(questionId, selectedIdx, verifiedCorrect);
+      setMcqProgress(getMCQProgress());
+      progress.refresh();
+      return {
+        isCorrect: verifiedCorrect,
+        correctOption: grading.correctOption ?? null,
+        explanation: grading.explanation || '',
+      };
+    } catch {
+      return { offlineUnverified: true };
+    }
   };
 
   const handleAssessmentComplete = () => {
@@ -308,7 +341,7 @@ export default function MCQsPage() {
                     onChange={(e) => setSelectedSubject(e.target.value)}
                   >
                     <option value="all">All Subjects</option>
-                    {CURRICULUM_SUBJECTS.map((s) => (
+                    {publishedSubjects.map((s) => (
                       <option key={s.slug} value={s.slug}>
                         {s.shortTitle}
                       </option>
@@ -396,7 +429,23 @@ export default function MCQsPage() {
             </section>
 
             {/* Questions Display */}
-            {filteredMCQs.length === 0 ? (
+            {loadingMcqs || loadingSubjects ? (
+              <div className="surface-card" aria-busy="true" aria-label="Loading published MCQs">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                  <div className="route-loader-bar" style={{ width: '40%', height: '20px' }} />
+                  <div className="route-loader-card" style={{ height: '140px' }} />
+                  <div className="route-loader-card" style={{ height: '140px' }} />
+                </div>
+              </div>
+            ) : mcqsError ? (
+              <EmptyState
+                type="content"
+                title="Unable to load published MCQs"
+                description={mcqsError}
+                actionText="Retry"
+                onAction={reloadMcqs}
+              />
+            ) : filteredMCQs.length === 0 ? (
               <EmptyState
                 type="content"
                 title="No matching MCQs found"
@@ -499,6 +548,8 @@ export default function MCQsPage() {
         {activeMode === 'assessment' && (
           <QuizAssessmentRunner
             initialSubject={selectedSubject}
+            mcqs={mcqsData}
+            subjects={publishedSubjects}
             onAssessmentComplete={handleAssessmentComplete}
           />
         )}

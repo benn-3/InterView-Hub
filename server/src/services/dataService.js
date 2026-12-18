@@ -10,6 +10,8 @@ import { InterviewSession } from '../models/InterviewSession.js';
 import { CodingSubmission } from '../models/CodingSubmission.js';
 import { CodingInterviewSession } from '../models/CodingInterviewSession.js';
 import { StudyActivity } from '../models/StudyActivity.js';
+import { AdminAuditLog } from '../models/AdminAuditLog.js';
+import { PlatformSettings } from '../models/PlatformSettings.js';
 import { isDbConnected } from '../config/database.js';
 import { getMcqAnswerKey } from './mcqBankService.js';
 import {
@@ -31,15 +33,117 @@ const memInterviewSessions = new Map(); // key: sessionId
 const memCodingSubmissions = [];
 const memCodingInterviews = new Map(); // key: sessionId
 const memActivities = [];
+const memAdminAuditLogs = [];
+let memPlatformSettings = {
+  key: 'global',
+  platformName: 'Interview Hub',
+  maintenanceMode: false,
+  maintenanceMessage: 'Scheduled platform maintenance is in progress.',
+  allowNewRegistrations: true,
+  allowAiMockInterviews: true,
+  allowCodingWorkspace: true,
+  defaultDailyGoalTopics: 5,
+  defaultDailyGoalQuestions: 8,
+  sessionTtlDays: 14,
+  updatedBy: null,
+  updatedByEmail: null,
+  updatedAt: new Date(),
+};
 let memSeq = 0;
+
+function buildDashboardAggregation({
+  totalUsers,
+  activeUsers,
+  inactiveUsers,
+  adminCount,
+  masterAdminCount,
+  quizAttempts,
+  mockInterviews,
+  codingSubmissions,
+  recentRegistrations,
+  recentAuditLogs,
+  userDates = [],
+  quizAttemptsList = [],
+}) {
+  const today = new Date();
+  const trendsMap = new Map();
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date(today.getTime() - i * 86400000);
+    const key = d.toISOString().slice(0, 10);
+    trendsMap.set(key, 0);
+  }
+  for (const rawDate of userDates) {
+    if (!rawDate) continue;
+    const key = new Date(rawDate).toISOString().slice(0, 10);
+    if (trendsMap.has(key)) {
+      trendsMap.set(key, trendsMap.get(key) + 1);
+    }
+  }
+  const registrationTrends = Array.from(trendsMap.entries()).map(([date, count]) => ({
+    date,
+    count,
+  }));
+
+  const subjectAccMap = new Map();
+  for (const attempt of quizAttemptsList) {
+    if (attempt.gradingStatus === 'unverified') continue;
+    const subj = attempt.subject || 'General';
+    if (!subjectAccMap.has(subj)) {
+      subjectAccMap.set(subj, { subject: subj, attempts: 0, scoreSum: 0 });
+    }
+    const entry = subjectAccMap.get(subj);
+    entry.attempts += 1;
+    entry.scoreSum += Number(attempt.scorePercentage || 0);
+  }
+  const subjectPerformance = Array.from(subjectAccMap.values())
+    .map((s) => ({
+      subject: s.subject,
+      attempts: s.attempts,
+      averageScore: s.attempts > 0 ? Math.round(s.scoreSum / s.attempts) : 0,
+    }))
+    .sort((a, b) => b.attempts - a.attempts);
+
+  return {
+    counts: {
+      totalUsers,
+      activeUsers,
+      inactiveUsers,
+      adminCount,
+      masterAdminCount,
+      quizAttempts,
+      mockInterviews,
+      codingSubmissions,
+    },
+    registrationTrends,
+    subjectPerformance,
+    recentRegistrations: recentRegistrations.map((u) => ({
+      id: (u._id || u.id || '').toString(),
+      name: u.name,
+      email: u.email,
+      picture: u.picture || '',
+      role: u.role || 'user',
+      isActive: u.isActive !== false,
+      createdAt: u.createdAt,
+      lastLoginAt: u.lastLoginAt,
+    })),
+    recentAuditLogs,
+  };
+}
 
 class MemoryUser {
   constructor(data) {
     this._id = data._id || `dev_user_${Date.now()}_${++memSeq}`;
     this.googleSub = data.googleSub;
-    this.email = data.email;
+    this.email = String(data.email || '').toLowerCase().trim();
     this.name = data.name;
     this.picture = data.picture || '';
+    this.role = data.role || 'user';
+    this._savedRole = this.role;
+    this.permissions = Array.isArray(data.permissions) ? data.permissions : [];
+    this.isActive = data.isActive !== false;
+    this.deactivatedAt = data.deactivatedAt || null;
+    this.deactivatedBy = data.deactivatedBy || null;
+    this.sessionVersion = Number(data.sessionVersion || 0);
     this.preferences = {
       theme: 'dark',
       dailyGoalTopics: 5,
@@ -88,6 +192,18 @@ class MemoryUser {
   }
 
   async save() {
+    if (this.role === 'master_admin') {
+      for (const existing of memUsersById.values()) {
+        if (existing._savedRole === 'master_admin' && existing._id.toString() !== this._id.toString()) {
+          this.role = this._savedRole;
+          const dupErr = new Error('A primary Master Admin account already exists.');
+          dupErr.code = 11000;
+          dupErr.keyValue = { role: 'master_admin' };
+          throw dupErr;
+        }
+      }
+    }
+    this._savedRole = this.role;
     this.updatedAt = new Date();
     memUsersById.set(this._id.toString(), this);
     memUsersBySub.set(this.googleSub, this);
@@ -102,6 +218,9 @@ class MemoryUser {
       email: this.email,
       name: this.name,
       picture: this.picture,
+      role: this.role || 'user',
+      permissions: Array.isArray(this.permissions) ? this.permissions : [],
+      isActive: this.isActive !== false,
       preferences: this.preferences,
       streak: activeStreak,
       createdAt: this.createdAt,
@@ -131,6 +250,439 @@ export const dataService = {
       return await User.findById(userId);
     }
     return memUsersById.get(userId.toString()) || null;
+  },
+
+  async findUserByEmail(email) {
+    const normalized = String(email || '').toLowerCase().trim();
+    if (!normalized) return null;
+    if (isDbConnected()) {
+      return await User.findOne({ email: normalized });
+    }
+    for (const user of memUsersById.values()) {
+      if (String(user.email || '').toLowerCase().trim() === normalized) {
+        return user;
+      }
+    }
+    return null;
+  },
+
+  async findMasterAdmin() {
+    if (isDbConnected()) {
+      return await User.findOne({ role: 'master_admin' });
+    }
+    for (const user of memUsersById.values()) {
+      if (user.role === 'master_admin') {
+        return user;
+      }
+    }
+    return null;
+  },
+
+  async revokeUserSessions(userId) {
+    const user = await this.findUserById(userId);
+    if (!user) return null;
+    user.sessionVersion = Number(user.sessionVersion || 0) + 1;
+    await user.save();
+
+    if (isDbConnected() && mongoose.connection.db) {
+      try {
+        const uidStr = user._id.toString();
+        const escaped = uidStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        await mongoose.connection.db
+          .collection('sessions')
+          .deleteMany({ session: new RegExp(`"userId"\\s*:\\s*"${escaped}"`) });
+      } catch (err) {
+        console.warn('[Session] Unable to purge Mongo sessions collection:', err.message);
+      }
+    }
+    return user;
+  },
+
+  async createAdminAuditLog(entry) {
+    if (isDbConnected()) {
+      return await AdminAuditLog.create(entry);
+    }
+    const record = {
+      _id: `audit_${Date.now()}_${++memSeq}`,
+      ...entry,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    memAdminAuditLogs.unshift(record);
+    return record;
+  },
+
+  async listAdminAuditLogs({ action = 'all', actorId = null, targetType = 'all', limit = 30, skip = 0 } = {}) {
+    if (isDbConnected()) {
+      const query = {};
+      if (action && action !== 'all') query.action = action;
+      if (targetType && targetType !== 'all') query.targetType = targetType;
+      if (actorId && mongoose.Types.ObjectId.isValid(actorId)) query.actorId = actorId;
+
+      const [logs, total] = await Promise.all([
+        AdminAuditLog.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+        AdminAuditLog.countDocuments(query),
+      ]);
+      return { logs, total };
+    }
+
+    let list = [...memAdminAuditLogs];
+    if (action && action !== 'all') list = list.filter((l) => l.action === action);
+    if (targetType && targetType !== 'all') list = list.filter((l) => l.targetType === targetType);
+    if (actorId) list = list.filter((l) => String(l.actorId) === String(actorId));
+    return { logs: list.slice(skip, skip + limit), total: list.length };
+  },
+
+  async getMasterAdminDashboardStats() {
+    if (isDbConnected()) {
+      const [
+        totalUsers,
+        activeUsers,
+        inactiveUsers,
+        adminCount,
+        masterAdminCount,
+        quizAttempts,
+        mockInterviews,
+        codingSubmissions,
+        recentRegistrations,
+        recentAuditLogs,
+        allUsersDates,
+        allQuizAttempts,
+      ] = await Promise.all([
+        User.countDocuments({}),
+        User.countDocuments({ isActive: { $ne: false } }),
+        User.countDocuments({ isActive: false }),
+        User.countDocuments({ role: 'admin' }),
+        User.countDocuments({ role: 'master_admin' }),
+        QuizAttempt.countDocuments({}),
+        InterviewSession.countDocuments({}),
+        CodingSubmission.countDocuments({}),
+        User.find({})
+          .sort({ createdAt: -1 })
+          .limit(8)
+          .select('name email picture role isActive createdAt lastLoginAt')
+          .lean(),
+        AdminAuditLog.find({}).sort({ createdAt: -1 }).limit(10).lean(),
+        User.find({}).select('createdAt').lean(),
+        QuizAttempt.find({}).select('subject scorePercentage gradingStatus').lean(),
+      ]);
+
+      return buildDashboardAggregation({
+        totalUsers,
+        activeUsers,
+        inactiveUsers,
+        adminCount,
+        masterAdminCount,
+        quizAttempts,
+        mockInterviews,
+        codingSubmissions,
+        recentRegistrations,
+        recentAuditLogs,
+        userDates: allUsersDates.map((u) => u.createdAt),
+        quizAttemptsList: allQuizAttempts,
+      });
+    }
+
+    const usersList = Array.from(memUsersById.values());
+    const totalUsers = usersList.length;
+    const activeUsers = usersList.filter((u) => u.isActive !== false).length;
+    const inactiveUsers = usersList.filter((u) => u.isActive === false).length;
+    const adminCount = usersList.filter((u) => u.role === 'admin').length;
+    const masterAdminCount = usersList.filter((u) => u.role === 'master_admin').length;
+    const recentRegistrations = [...usersList]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 8)
+      .map((u) => ({
+        _id: u._id.toString(),
+        name: u.name,
+        email: u.email,
+        picture: u.picture,
+        role: u.role || 'user',
+        isActive: u.isActive !== false,
+        createdAt: u.createdAt,
+        lastLoginAt: u.lastLoginAt,
+      }));
+
+    return buildDashboardAggregation({
+      totalUsers,
+      activeUsers,
+      inactiveUsers,
+      adminCount,
+      masterAdminCount,
+      quizAttempts: memQuizAttempts.length,
+      mockInterviews: memInterviewSessions.size,
+      codingSubmissions: memCodingSubmissions.length,
+      recentRegistrations,
+      recentAuditLogs: memAdminAuditLogs.slice(0, 10),
+      userDates: usersList.map((u) => u.createdAt),
+      quizAttemptsList: memQuizAttempts,
+    });
+  },
+
+  async listUsersForAdmin({ search = '', role = 'all', status = 'all', page = 1, limit = 20 } = {}) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const safePage = Math.max(Number(page) || 1, 1);
+    const skip = (safePage - 1) * safeLimit;
+    const cleanSearch = String(search || '').trim();
+
+    if (isDbConnected()) {
+      const query = {};
+      if (role && role !== 'all') query.role = role;
+      if (status === 'active') query.isActive = { $ne: false };
+      if (status === 'inactive') query.isActive = false;
+      if (cleanSearch) {
+        const escaped = cleanSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(escaped, 'i');
+        query.$or = [{ name: regex }, { email: regex }];
+      }
+
+      const [users, total] = await Promise.all([
+        User.find(query).sort({ createdAt: -1 }).skip(skip).limit(safeLimit),
+        User.countDocuments(query),
+      ]);
+      return {
+        users: users.map((u) => u.toPublicProfile()),
+        total,
+        page: safePage,
+        limit: safeLimit,
+      };
+    }
+
+    let list = Array.from(memUsersById.values());
+    if (role && role !== 'all') list = list.filter((u) => (u.role || 'user') === role);
+    if (status === 'active') list = list.filter((u) => u.isActive !== false);
+    if (status === 'inactive') list = list.filter((u) => u.isActive === false);
+    if (cleanSearch) {
+      const q = cleanSearch.toLowerCase();
+      list = list.filter(
+        (u) =>
+          String(u.name || '').toLowerCase().includes(q) ||
+          String(u.email || '').toLowerCase().includes(q)
+      );
+    }
+    list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return {
+      users: list.slice(skip, skip + safeLimit).map((u) => u.toPublicProfile()),
+      total: list.length,
+      page: safePage,
+      limit: safeLimit,
+    };
+  },
+
+  async getUserDetailForAdmin(userId) {
+    const user = await this.findUserById(userId);
+    if (!user) return null;
+
+    let activityCounts = { quizAttempts: 0, flashcardReviews: 0, mockInterviews: 0, codingSubmissions: 0 };
+    if (isDbConnected()) {
+      const [qa, fr, iv, cs] = await Promise.all([
+        QuizAttempt.countDocuments({ userId: user._id }),
+        FlashcardReview.countDocuments({ userId: user._id }),
+        InterviewSession.countDocuments({ userId: user._id }),
+        CodingSubmission.countDocuments({ userId: user._id }),
+      ]);
+      activityCounts = { quizAttempts: qa, flashcardReviews: fr, mockInterviews: iv, codingSubmissions: cs };
+    } else {
+      const uid = user._id.toString();
+      activityCounts = {
+        quizAttempts: memQuizAttempts.filter((a) => String(a.userId) === uid).length,
+        flashcardReviews: Array.from(memFlashcardReviews.values()).filter((r) => String(r.userId) === uid).length,
+        mockInterviews: Array.from(memInterviewSessions.values()).filter((s) => String(s.userId) === uid).length,
+        codingSubmissions: memCodingSubmissions.filter((s) => String(s.userId) === uid).length,
+      };
+    }
+
+    return {
+      ...user.toPublicProfile(),
+      deactivatedAt: user.deactivatedAt || null,
+      sessionVersion: Number(user.sessionVersion || 0),
+      activityCounts,
+    };
+  },
+
+  async getRoleCountsForAdmin() {
+    if (isDbConnected()) {
+      const [masterAdmins, admins, users, inactive] = await Promise.all([
+        User.countDocuments({ role: 'master_admin' }),
+        User.countDocuments({ role: 'admin' }),
+        User.countDocuments({ role: 'user' }),
+        User.countDocuments({ isActive: false }),
+      ]);
+      return { masterAdmins, admins, users, inactive };
+    }
+    const all = Array.from(memUsersById.values());
+    return {
+      masterAdmins: all.filter((u) => u.role === 'master_admin').length,
+      admins: all.filter((u) => u.role === 'admin').length,
+      users: all.filter((u) => (u.role || 'user') === 'user').length,
+      inactive: all.filter((u) => u.isActive === false).length,
+    };
+  },
+
+  async getPlatformAnalyticsForAdmin() {
+    let quizzes = [];
+    let interviews = [];
+    let submissions = [];
+    let flashcardReviews = [];
+    let activities = [];
+
+    if (isDbConnected()) {
+      [quizzes, interviews, submissions, flashcardReviews, activities] = await Promise.all([
+        QuizAttempt.find({}).select('subject mode difficultyFilter gradingStatus scorePercentage completedAt').lean(),
+        InterviewSession.find({}).select('status finalScore answers createdAt').lean(),
+        CodingSubmission.find({}).select('status language isVerifiedExecution createdAt').lean(),
+        FlashcardReview.find({}).select('status reviewCount lapseCount').lean(),
+        StudyActivity.find({}).select('activityDate activityType').lean(),
+      ]);
+    } else {
+      quizzes = memQuizAttempts;
+      interviews = Array.from(memInterviewSessions.values());
+      submissions = memCodingSubmissions;
+      flashcardReviews = Array.from(memFlashcardReviews.values());
+      activities = memActivities;
+    }
+
+    const verifiedQuizzes = quizzes.filter((q) => q.gradingStatus !== 'unverified');
+    const avgQuizScore =
+      verifiedQuizzes.length > 0
+        ? Math.round(verifiedQuizzes.reduce((sum, q) => sum + Number(q.scorePercentage || 0), 0) / verifiedQuizzes.length)
+        : 0;
+
+    const subjectMap = new Map();
+    for (const q of verifiedQuizzes) {
+      const s = q.subject || 'General';
+      if (!subjectMap.has(s)) subjectMap.set(s, { subject: s, attempts: 0, totalScore: 0 });
+      const row = subjectMap.get(s);
+      row.attempts += 1;
+      row.totalScore += Number(q.scorePercentage || 0);
+    }
+
+    const completedInterviews = interviews.filter((i) => i.status === 'completed');
+    const avgInterviewScore =
+      completedInterviews.length > 0
+        ? Math.round(
+            (completedInterviews.reduce((s, i) => s + Number(i.finalScore || 0), 0) / completedInterviews.length) * 10
+          ) / 10
+        : 0;
+
+    const languageBreakdown = {};
+    let verifiedCoding = 0;
+    let acceptedCoding = 0;
+    for (const sub of submissions) {
+      languageBreakdown[sub.language] = (languageBreakdown[sub.language] || 0) + 1;
+      if (sub.isVerifiedExecution) {
+        verifiedCoding += 1;
+        if (sub.status === 'Accepted') acceptedCoding += 1;
+      }
+    }
+
+    const activityByDay = new Map();
+    const today = new Date();
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date(today.getTime() - i * 86400000).toISOString().slice(0, 10);
+      activityByDay.set(d, 0);
+    }
+    for (const act of activities) {
+      if (act.activityDate && activityByDay.has(act.activityDate)) {
+        activityByDay.set(act.activityDate, activityByDay.get(act.activityDate) + 1);
+      }
+    }
+
+    return {
+      quizzes: {
+        totalAttempts: quizzes.length,
+        verifiedAttempts: verifiedQuizzes.length,
+        averageScore: avgQuizScore,
+        bySubject: Array.from(subjectMap.values())
+          .map((x) => ({
+            subject: x.subject,
+            attempts: x.attempts,
+            averageScore: Math.round(x.totalScore / x.attempts),
+          }))
+          .sort((a, b) => b.attempts - a.attempts),
+      },
+      interviews: {
+        totalSessions: interviews.length,
+        completedSessions: completedInterviews.length,
+        averageScore: avgInterviewScore,
+      },
+      coding: {
+        totalSubmissions: submissions.length,
+        verifiedSubmissions: verifiedCoding,
+        acceptedSubmissions: acceptedCoding,
+        languageBreakdown,
+      },
+      flashcards: {
+        trackedCards: flashcardReviews.length,
+        masteredCards: flashcardReviews.filter((f) => f.status === 'mastered').length,
+        relearningCards: flashcardReviews.filter((f) => f.status === 'relearning').length,
+      },
+      dailyEngagement: Array.from(activityByDay.entries()).map(([date, count]) => ({ date, count })),
+    };
+  },
+
+  async getPlatformSettings() {
+    if (isDbConnected()) {
+      let doc = await PlatformSettings.findOne({ key: 'global' }).lean();
+      if (!doc) {
+        doc = (await PlatformSettings.create({ key: 'global' })).toObject();
+      }
+      return doc;
+    }
+    return { ...memPlatformSettings };
+  },
+
+  async updatePlatformSettings(updates = {}, actor = null) {
+    const allowedFields = [
+      'platformName',
+      'maintenanceMode',
+      'maintenanceMessage',
+      'allowNewRegistrations',
+      'allowAiMockInterviews',
+      'allowCodingWorkspace',
+      'defaultDailyGoalTopics',
+      'defaultDailyGoalQuestions',
+      'sessionTtlDays',
+    ];
+    const patch = {};
+    for (const key of allowedFields) {
+      if (updates[key] !== undefined) patch[key] = updates[key];
+    }
+    if (actor) {
+      patch.updatedBy = actor._id;
+      patch.updatedByEmail = actor.email;
+    }
+
+    let saved;
+    if (isDbConnected()) {
+      saved = await PlatformSettings.findOneAndUpdate(
+        { key: 'global' },
+        { $set: patch },
+        { new: true, upsert: true }
+      ).lean();
+    } else {
+      memPlatformSettings = {
+        ...memPlatformSettings,
+        ...patch,
+        updatedAt: new Date(),
+      };
+      saved = { ...memPlatformSettings };
+    }
+
+    if (actor?._id) {
+      await this.createAdminAuditLog({
+        actorId: actor._id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'SETTINGS_UPDATED',
+        targetType: 'settings',
+        targetId: 'global',
+        targetSummary: `Updated platform settings (${Object.keys(patch).filter((k) => !k.startsWith('updated')).join(', ')})`,
+        metadata: patch,
+      });
+    }
+
+    return saved;
   },
 
   async createUser(userData) {

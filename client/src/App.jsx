@@ -4,8 +4,23 @@ import Layout from './components/layout/Layout';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/Login';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import AdminProtectedRoute from './components/admin/AdminProtectedRoute';
+import AdminLayout from './components/admin/AdminLayout';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+
+const MasterAdminDashboard = lazy(() => import('./pages/admin/MasterAdminDashboard'));
+const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
+const AdminAdminsPage = lazy(() => import('./pages/admin/AdminAdminsPage'));
+const AdminRolesPage = lazy(() => import('./pages/admin/AdminRolesPage'));
+const AdminContentHubPage = lazy(() => import('./pages/admin/AdminContentHubPage'));
+const AdminMcqsPage = lazy(() => import('./pages/admin/AdminMcqsPage'));
+const AdminFlashcardsPage = lazy(() => import('./pages/admin/AdminFlashcardsPage'));
+const AdminMaterialsPage = lazy(() => import('./pages/admin/AdminMaterialsPage'));
+const AdminAnalyticsPage = lazy(() => import('./pages/admin/AdminAnalyticsPage'));
+const AdminMonitoringPage = lazy(() => import('./pages/admin/AdminMonitoringPage'));
+const AdminAuditLogsPage = lazy(() => import('./pages/admin/AdminAuditLogsPage'));
+const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'));
 
 const NotFound = lazy(() => import('./pages/NotFound'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -78,6 +93,24 @@ export default function App() {
                 <Route path="/progress" element={<ProgressPage />} />
                 <Route path="/learning" element={<LearningHub />} />
                 <Route path="/settings" element={<SettingsPage />} />
+              </Route>
+            </Route>
+
+            {/* Isolated Master Admin Control Center */}
+            <Route element={<AdminProtectedRoute />}>
+              <Route element={<AdminLayout />}>
+                <Route path="/master-admin" element={<MasterAdminDashboard />} />
+                <Route path="/master-admin/users" element={<AdminUsersPage />} />
+                <Route path="/master-admin/admins" element={<AdminAdminsPage />} />
+                <Route path="/master-admin/roles" element={<AdminRolesPage />} />
+                <Route path="/master-admin/content" element={<AdminContentHubPage />} />
+                <Route path="/master-admin/mcqs" element={<AdminMcqsPage />} />
+                <Route path="/master-admin/flashcards" element={<AdminFlashcardsPage />} />
+                <Route path="/master-admin/materials" element={<AdminMaterialsPage />} />
+                <Route path="/master-admin/analytics" element={<AdminAnalyticsPage />} />
+                <Route path="/master-admin/monitoring" element={<AdminMonitoringPage />} />
+                <Route path="/master-admin/audit-logs" element={<AdminAuditLogsPage />} />
+                <Route path="/master-admin/settings" element={<AdminSettingsPage />} />
               </Route>
             </Route>
 

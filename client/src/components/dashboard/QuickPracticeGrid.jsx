@@ -10,6 +10,13 @@ export default function QuickPracticeGrid({
 }) {
   const drills = [
     {
+      title: 'Mock Interviews',
+      desc: 'Adaptive AI & 5-dimension rubric rounds',
+      to: '/mock-interview',
+      icon: MessageSquareCode,
+      featured: true,
+    },
+    {
       title: 'MCQ Practice',
       desc: `${mcqsCount} topic & timed quizzes`,
       to: '/practice/mcqs',
@@ -22,8 +29,8 @@ export default function QuickPracticeGrid({
       icon: Layers,
     },
     {
-      title: 'Coding Practice',
-      desc: `${codingCount} multi-language problems`,
+      title: 'Coding Workspace',
+      desc: `${codingCount} multi-language challenges`,
       to: '/coding',
       icon: Code2,
     },
@@ -33,12 +40,6 @@ export default function QuickPracticeGrid({
       to: '/sql',
       icon: Database,
     },
-    {
-      title: 'Mock Interviews',
-      desc: 'Adaptive AI & rubric rounds',
-      to: '/mock-interview',
-      icon: MessageSquareCode,
-    },
   ];
 
   return (
@@ -46,10 +47,10 @@ export default function QuickPracticeGrid({
       <div className="dash-section-header">
         <div>
           <h2 id="dash-practice-heading" className="dash-section-title">
-            Quick Practice
+            Interactive Practice Arena
           </h2>
           <p className="dash-section-sub">
-            Jump directly into interactive interview drills
+            Launch mock interviews, timed quizzes, or multi-language coding rounds
           </p>
         </div>
 
@@ -59,16 +60,24 @@ export default function QuickPracticeGrid({
         </Link>
       </div>
 
-      <div className="dash-practice-grid">
+      <div className="dash-practice-bento">
         {drills.map((drill) => {
           const Icon = drill.icon;
           return (
-            <Link key={drill.to} to={drill.to} className="dash-practice-card">
+            <Link
+              key={drill.to}
+              to={drill.to}
+              className={`dash-practice-card ${drill.featured ? 'dash-practice-card--featured' : ''}`}
+            >
               <div className="dash-practice-top">
                 <span className="dash-practice-icon" aria-hidden="true">
                   <Icon size={17} />
                 </span>
-                <ArrowRight size={14} color="var(--text-muted)" aria-hidden="true" />
+                <ArrowRight
+                  size={15}
+                  color={drill.featured ? '#EFEEE3' : 'var(--text-muted)'}
+                  aria-hidden="true"
+                />
               </div>
               <div>
                 <div className="dash-practice-title">{drill.title}</div>

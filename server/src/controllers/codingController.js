@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { dataService } from '../services/dataService.js';
+import { ensurePublishedContentLoaded } from '../services/contentManagementService.js';
 import {
   getPublicCodingProblems,
   getPublicCodingProblemById,
@@ -18,6 +19,7 @@ import { generateAiCodeReview } from '../services/aiCodeReviewService.js';
  */
 export async function listCodingProblems(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const { difficulty = 'all', subject = 'all', tag = '' } = req.query || {};
     let problems = getPublicCodingProblems();
 
@@ -57,6 +59,7 @@ export async function listCodingProblems(req, res, next) {
  */
 export async function getCodingProblemDetail(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const { problemId } = req.params;
     const problem = getPublicCodingProblemById(problemId);
     if (!problem) {
@@ -90,6 +93,7 @@ export async function getCodingProblemDetail(req, res, next) {
  */
 export async function executeCodingSample(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const {
       problemId,
       language,
@@ -142,6 +146,7 @@ export async function executeCodingSample(req, res, next) {
  */
 export async function submitCodingSolution(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const {
       problemId,
@@ -285,6 +290,7 @@ export async function submitCodingSolution(req, res, next) {
  */
 export async function startCodingInterview(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const {
       targetRoleId = user.learningProfile?.targetRoleId || 'swe',
@@ -400,6 +406,7 @@ export async function getCodingInterview(req, res, next) {
  */
 export async function updateCodingInterview(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const { sessionId } = req.params;
     const {

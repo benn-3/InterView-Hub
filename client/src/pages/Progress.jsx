@@ -86,129 +86,139 @@ export default function ProgressPage() {
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
-      <div>
-        <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>Preparation Analytics & Progress</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Comprehensive telemetry of your study pace, conceptual mastery, and practice consistency
-        </p>
-
-        {/* Account Sync Banner */}
-        <div style={{
-          marginTop: '1rem',
-          padding: '0.85rem 1.25rem',
-          borderRadius: 'var(--radius-md)',
-          background: isAuthenticated ? 'rgba(16, 185, 129, 0.1)' : 'var(--bg-secondary)',
-          border: `1px solid ${isAuthenticated ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-color)'}`,
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            {isAuthenticated ? (
-              <ShieldCheck size={20} color="var(--accent-success)" />
-            ) : (
-              <Cloud size={20} color="var(--accent-primary)" />
-            )}
-            <div>
-              <div style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {isAuthenticated ? `Cloud Connected: ${user?.email}` : 'Guest Mode (Local Browser Storage)'}
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                {isAuthenticated
-                  ? 'Your study progress, bookmarks, and quiz attempts are backed up to MongoDB Atlas.'
-                  : 'Sign in with Google to sync your study telemetry and bookmarks across all your devices.'}
-              </div>
-            </div>
-          </div>
-
-          {!isAuthenticated && (
-            <button
-              onClick={() => setLoginModalOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.45rem 0.85rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--accent-primary)',
-                color: '#ffffff',
-                border: 'none',
-                fontSize: '0.8rem',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              <LogIn size={14} />
-              <span>Sign In with Google</span>
-            </button>
-          )}
+    <div className="page-stack">
+      <div className="page-header">
+        <div>
+          <span className="ot-eyebrow">Telemetry</span>
+          <h1 className="page-title" style={{ marginTop: '0.25rem' }}>Preparation Analytics & Progress</h1>
+          <p className="page-subtitle">
+            Comprehensive telemetry of your study pace, conceptual mastery, and practice consistency.
+          </p>
         </div>
-
-        <GoogleLoginModal isOpen={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
       </div>
 
-      {/* Hero Overview Card */}
+      {/* Account Sync Banner */}
       <div
-        className="glass-panel"
+        className={`status-banner ${isAuthenticated ? 'status-banner-success' : 'status-banner-info'}`}
         style={{
-          padding: '2.25rem',
-          background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(16, 185, 129, 0.08) 100%)',
-          border: '1px solid var(--border-glow)'
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          padding: '1rem 1.25rem',
+          borderRadius: 'var(--radius-lg)'
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          {isAuthenticated ? <ShieldCheck size={20} /> : <Cloud size={20} />}
           <div>
-            <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              OVERALL READINESS INDEX
+            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {isAuthenticated ? `Cloud Connected: ${user?.email}` : 'Guest Mode (Local Browser Storage)'}
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              {isAuthenticated
+                ? 'Your study progress, bookmarks, and quiz attempts are backed up to MongoDB Atlas.'
+                : 'Sign in with Google to sync your study telemetry and bookmarks across all your devices.'}
+            </div>
+          </div>
+        </div>
+
+        {!isAuthenticated && (
+          <button
+            type="button"
+            onClick={() => setLoginModalOpen(true)}
+            className="btn-primary btn-sm"
+          >
+            <LogIn size={14} />
+            <span>Sign In with Google</span>
+          </button>
+        )}
+      </div>
+
+      <GoogleLoginModal isOpen={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
+
+      {/* Hero Overview Card */}
+      <div className="ot-hero-band" style={{ display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1.25rem' }}>
+          <div>
+            <span className="ot-eyebrow" style={{ color: '#EFEEE3' }}>
+              Overall Readiness Index
             </span>
-            <div style={{ fontSize: '3rem', fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1.1, marginTop: '0.25rem' }}>
+            <div
+              style={{
+                fontSize: 'clamp(2.5rem, 5vw, 3.5rem)',
+                fontWeight: 800,
+                color: '#FFFFFF',
+                lineHeight: 1.05,
+                marginTop: '0.35rem',
+                fontFamily: 'var(--font-heading)',
+                letterSpacing: '-0.04em',
+                fontVariantNumeric: 'tabular-nums'
+              }}
+            >
               {analytics.overallPercentage}%
             </div>
           </div>
 
-          <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-              Interview Preparedness Status
+          <div
+            className="ot-contrast-cream"
+            style={{
+              padding: '0.85rem 1.25rem',
+              borderRadius: 'var(--radius-lg)',
+              minWidth: '210px'
+            }}
+          >
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#555B68', display: 'block' }}>
+              Preparedness Status
             </span>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: analytics.overallPercentage > 60 ? 'var(--accent-success)' : 'var(--accent-warning)' }}>
-              {analytics.overallPercentage > 75 ? '🔥 Interview Ready' : (analytics.overallPercentage > 40 ? '⚡ Solid Progress' : '🚀 Starting Up')}
+            <div
+              style={{
+                fontSize: '1.15rem',
+                fontWeight: 800,
+                marginTop: '0.2rem',
+                fontFamily: 'var(--font-heading)',
+                color: analytics.overallPercentage > 60 ? '#091755' : '#BE1809'
+              }}
+            >
+              {analytics.overallPercentage > 75
+                ? 'Interview Ready'
+                : analytics.overallPercentage > 40
+                  ? 'Solid Progress'
+                  : 'Building Foundation'}
             </div>
           </div>
         </div>
 
-        <ProgressBar progress={analytics.overallPercentage} height={14} color="var(--accent-primary)" />
+        <ProgressBar progress={analytics.overallPercentage} height={12} color="#EFEEE3" />
       </div>
 
       {/* Metrics Grid */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-        gap: '1.25rem'
-      }}>
+      <div className="safe-grid-sm">
         {metrics.map((m, idx) => {
           const Icon = m.icon;
           return (
-            <div key={idx} className="glass-panel" style={{ padding: '1.5rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <div key={idx} className="surface-card surface-card-padded">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   {m.title}
                 </span>
                 <div style={{
-                  padding: '0.5rem',
+                  width: '36px',
+                  height: '36px',
                   borderRadius: 'var(--radius-sm)',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  color: m.color
+                  background: 'var(--bg-tertiary)',
+                  border: '1px solid var(--border-color)',
+                  color: m.color,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}>
-                  <Icon size={18} />
+                  <Icon size={17} />
                 </div>
               </div>
-              <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+              <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.25rem', fontFamily: 'var(--font-heading)', fontVariantNumeric: 'tabular-nums' }}>
                 {m.value}
               </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                 {m.sub}
               </div>
             </div>
@@ -217,19 +227,22 @@ export default function ProgressPage() {
       </div>
 
       {/* Subject-Wise Progress Breakdown */}
-      <div className="glass-panel" style={{ padding: '2rem' }}>
-        <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '1.5rem' }}>
-          Subject-Wise Completion Breakdown
-        </h2>
+      <div className="surface-card surface-card-padded">
+        <div style={{ marginBottom: '1.5rem' }}>
+          <span className="ot-eyebrow">Curriculum Coverage</span>
+          <h2 className="section-title" style={{ marginTop: '0.2rem' }}>
+            Subject-Wise Completion Breakdown
+          </h2>
+        </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
           {analytics.subjectProgress.map((subj) => (
             <div key={subj.slug}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', fontSize: '0.9rem' }}>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', fontSize: '0.9rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                   {subj.name}
                 </span>
-                <span style={{ color: 'var(--text-secondary)' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                   {subj.completed} / {subj.total} Topics ({subj.percent}%)
                 </span>
               </div>

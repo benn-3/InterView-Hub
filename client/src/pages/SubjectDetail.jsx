@@ -16,7 +16,10 @@ import {
   Award,
   Play
 } from 'lucide-react';
-import { getSubjectContent } from '../contentRegistry';
+import { matchesSubject } from '../contentRegistry';
+import { interviewQuestionsData } from '../data/interviewQuestions';
+import { sqlProblemsData } from '../data/sqlProblems';
+import { usePublishedContent } from '../hooks/usePublishedContent';
 import { quizApi } from '../services/api';
 import { useProgress } from '../hooks/useProgress';
 import {
@@ -52,14 +55,79 @@ export default function SubjectDetail() {
   const [expandedQuestionId, setExpandedQuestionId] = useState(null);
   const [subjectQuizActive, setSubjectQuizActive] = useState(false);
 
-  const subjectContent = useMemo(() => getSubjectContent(subjectSlug), [subjectSlug]);
+  const {
+    items: publishedSubjects,
+    loading: loadingSubjects,
+    error: subjectsError,
+    reload: reloadSubjects,
+  } = usePublishedContent('subjects', { limit: 100 });
+  const { items: publishedMaterials, loading: loadingMaterials } = usePublishedContent('materials', {
+    subject: subjectSlug,
+    limit: 200,
+  });
+  const { items: publishedMcqs } = usePublishedContent('mcqs', {
+    subject: subjectSlug,
+    limit: 300,
+  });
+  const { items: publishedFlashcards } = usePublishedContent('flashcards', {
+    subject: subjectSlug,
+    limit: 300,
+  });
+  const { items: publishedCoding } = usePublishedContent('coding', {
+    subject: subjectSlug,
+    limit: 100,
+  });
+
+  const subjectObj = useMemo(() => {
+    return publishedSubjects.find((s) =>
+      matchesSubject(s.slug || s.id || s.itemId, subjectSlug)
+    );
+  }, [publishedSubjects, subjectSlug]);
+
+  const subjectContent = useMemo(() => {
+    const slug = subjectObj?.itemId || subjectObj?.slug || subjectSlug;
+    const questions = interviewQuestionsData.filter((q) => matchesSubject(q.subject, slug));
+    const sqlProblems = sqlProblemsData.filter((s) => matchesSubject(s.subject, slug));
+    const normalizedTopics = publishedMaterials.map((m) => ({
+      ...m,
+      id: m.id || m.itemId,
+      markdown: m.markdownBody || m.markdown || m.content || '',
+    }));
+    const normalizedMcqs = publishedMcqs.map((q) => ({ ...q, id: q.id || q.itemId }));
+    const normalizedFlashcards = publishedFlashcards.map((f) => ({ ...f, id: f.id || f.itemId }));
+    const normalizedCoding = publishedCoding.map((c) => ({ ...c, id: c.id || c.itemId }));
+
+    return {
+      slug,
+      shortTitle: subjectObj?.shortTitle || subjectObj?.title || slug.toUpperCase(),
+      title: subjectObj?.title || slug.toUpperCase(),
+      category: subjectObj?.category || 'Core Computer Science',
+      description: subjectObj?.description || '',
+      color: subjectObj?.color || 'var(--accent-primary)',
+      topics: normalizedTopics,
+      questions,
+      mcqs: normalizedMcqs,
+      flashcards: normalizedFlashcards,
+      codingProblems: normalizedCoding,
+      sqlProblems,
+      counts: {
+        topics: normalizedTopics.length,
+        questions: questions.length,
+        mcqs: normalizedMcqs.length,
+        flashcards: normalizedFlashcards.length,
+        coding: normalizedCoding.length,
+        sql: sqlProblems.length,
+      },
+    };
+  }, [subjectObj, subjectSlug, publishedMaterials, publishedMcqs, publishedFlashcards, publishedCoding]);
+
   const progress = useProgress();
 
   const completedIds = getCompletedTopics();
   const bookmarkIds = getBookmarks();
   const importantIds = getImportantTopics();
   const difficultIds = getDifficultTopics();
-  const mcqProgress = getMCQProgress();
+  const [mcqProgress, setMcqProgress] = useState(() => getMCQProgress());
   const flashcardProgress = getFlashcardProgress();
 
   const topics = subjectContent.topics || [];
@@ -94,16 +162,28 @@ export default function SubjectDetail() {
     setSearchParams({ tab });
   };
 
-  const handleMCQAttempt = (questionId, optionIdx, isCorrect) => {
-    saveMCQAttempt(questionId, optionIdx, isCorrect);
-    quizApi.saveAttempt({
-      quizId: `mcq_${questionId}`,
-      subject: subjectContent.shortTitle,
-      mode: 'practice',
-      totalQuestions: 1,
-      answers: [{ questionId, selectedOption: optionIdx }]
-    }).catch(() => {});
-    progress.refresh();
+  const handleMCQAttempt = async (questionId, optionIdx) => {
+    try {
+      const res = await quizApi.saveAttempt({
+        quizId: `mcq_${questionId}`,
+        subject: subjectContent.shortTitle,
+        mode: 'practice',
+        totalQuestions: 1,
+        answers: [{ questionId, selectedOption: optionIdx }],
+      });
+      const grading = res?.grading || {};
+      const verifiedCorrect = Boolean(grading.isCorrect);
+      saveMCQAttempt(questionId, optionIdx, verifiedCorrect);
+      setMcqProgress(getMCQProgress());
+      progress.refresh();
+      return {
+        isCorrect: verifiedCorrect,
+        correctOption: grading.correctOption ?? null,
+        explanation: grading.explanation || '',
+      };
+    } catch {
+      return { offlineUnverified: true };
+    }
   };
 
   const handleFlashcardStatus = (cardId, status) => {
@@ -111,177 +191,132 @@ export default function SubjectDetail() {
     progress.refresh();
   };
 
+  if ((loadingSubjects || loadingMaterials) && !subjectObj && publishedMaterials.length === 0) {
+    return (
+      <div className="surface-card" aria-busy="true" aria-label="Loading subject content">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div className="route-loader-bar" style={{ width: '42%', height: '28px' }} />
+          <div className="route-loader-bar" style={{ width: '68%' }} />
+          <div className="route-loader-card" style={{ height: '180px' }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (subjectsError && !subjectObj) {
+    return (
+      <EmptyState
+        type="content"
+        title="Unable to load subject"
+        description={subjectsError}
+        actionText="Retry"
+        onAction={reloadSubjects}
+      />
+    );
+  }
+
+  if (!loadingSubjects && publishedSubjects.length > 0 && !subjectObj) {
+    return (
+      <EmptyState
+        type="content"
+        title="Subject unavailable"
+        description="This subject may have been unpublished or removed by an administrator."
+        actionText="Browse All Subjects"
+        actionLink="/subjects"
+      />
+    );
+  }
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+    <div className="page-stack">
       {/* Back button */}
       <div>
-        <Link
-          to="/subjects"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            color: 'var(--text-secondary)',
-            fontSize: '0.875rem',
-            fontWeight: 600
-          }}
-        >
-          <ArrowLeft size={16} />
+        <Link to="/subjects" className="btn-secondary btn-sm">
+          <ArrowLeft size={15} />
           <span>Back to All Subjects</span>
         </Link>
       </div>
 
       {/* Header Banner */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: '2.25rem',
-          borderLeft: `5px solid ${subjectContent.color}`
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1.5rem', marginBottom: '1.5rem' }}>
+      <div className="ot-hero-band" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1.5rem' }}>
           <div style={{ maxWidth: '680px' }}>
-            <span style={{
-              fontSize: '0.75rem',
-              fontWeight: 800,
-              textTransform: 'uppercase',
-              letterSpacing: '0.08em',
-              color: subjectContent.color
-            }}>
-              {subjectContent.category} • MASTER CURRICULUM
+            <span className="ot-eyebrow" style={{ color: 'var(--ot-olive)' }}>
+              {subjectContent.category} • Master Curriculum
             </span>
-            <h1 style={{ fontSize: '2.25rem', fontWeight: 800, margin: '0.25rem 0 0.5rem 0' }}>
+            <h1 className="page-title" style={{ color: 'var(--ot-cream)', margin: '0.35rem 0 0.55rem 0' }}>
               {subjectContent.title}
             </h1>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.5' }}>
+            <p style={{ color: '#D0D7EA', fontSize: '0.96rem', lineHeight: '1.6', margin: 0 }}>
               {subjectContent.description}
             </p>
           </div>
 
-          <div style={{ minWidth: '240px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '0.35rem', fontWeight: 600 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Curriculum Progress</span>
-              <span style={{ color: 'var(--text-primary)' }}>{completedInSubject} of {topics.length} ({subjectPercent}%)</span>
+          <div
+            className="ot-contrast-cream"
+            style={{
+              minWidth: 'min(260px, 100%)',
+              padding: '1.1rem 1.25rem',
+              borderRadius: 'var(--radius-lg)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '0.45rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span style={{ color: '#555B68' }}>Curriculum Progress</span>
+              <span style={{ color: '#171923', fontVariantNumeric: 'tabular-nums' }}>{completedInSubject} / {topics.length} ({subjectPercent}%)</span>
             </div>
-            <ProgressBar progress={subjectPercent} height={10} color={subjectContent.color} />
+            <ProgressBar progress={subjectPercent} height={10} color="#1937AD" />
           </div>
         </div>
+      </div>
 
-        {/* Navigation Tabs */}
-        <div style={{
-          display: 'flex',
-          gap: '0.75rem',
-          borderTop: '1px solid var(--border-color)',
-          paddingTop: '1.25rem',
-          flexWrap: 'wrap'
-        }}>
+      {/* Navigation Tabs */}
+      <div className="tab-strip" style={{ width: 'fit-content', maxWidth: '100%', overflowX: 'auto' }}>
+        <button
+          type="button"
+          onClick={() => handleTabChange('lessons')}
+          className={`tab-btn ${activeTab === 'lessons' ? 'active' : ''}`}
+        >
+          <BookOpen size={16} />
+          <span>Lessons ({subjectContent.counts.topics})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('questions')}
+          className={`tab-btn ${activeTab === 'questions' ? 'active' : ''}`}
+        >
+          <HelpCircle size={16} />
+          <span>Interview Q&A ({subjectContent.counts.questions})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('mcqs')}
+          className={`tab-btn ${activeTab === 'mcqs' ? 'active' : ''}`}
+        >
+          <Brain size={16} />
+          <span>Practice MCQs ({subjectContent.counts.mcqs})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('flashcards')}
+          className={`tab-btn ${activeTab === 'flashcards' ? 'active' : ''}`}
+        >
+          <Layers size={16} />
+          <span>Flashcards ({subjectContent.counts.flashcards})</span>
+        </button>
+
+        {(subjectContent.counts.coding > 0 || subjectContent.counts.sql > 0) && (
           <button
-            onClick={() => handleTabChange('lessons')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.55rem 1.15rem',
-              borderRadius: 'var(--radius-md)',
-              background: activeTab === 'lessons' ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
-              color: activeTab === 'lessons' ? '#ffffff' : 'var(--text-secondary)',
-              border: `1px solid ${activeTab === 'lessons' ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              transition: 'all var(--transition-fast)'
-            }}
+            type="button"
+            onClick={() => handleTabChange('problems')}
+            className={`tab-btn ${activeTab === 'problems' ? 'active' : ''}`}
           >
-            <BookOpen size={16} />
-            <span>Lessons ({subjectContent.counts.topics})</span>
+            <Code2 size={16} />
+            <span>Practice Problems ({subjectContent.counts.coding + subjectContent.counts.sql})</span>
           </button>
-
-          <button
-            onClick={() => handleTabChange('questions')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.55rem 1.15rem',
-              borderRadius: 'var(--radius-md)',
-              background: activeTab === 'questions' ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
-              color: activeTab === 'questions' ? '#ffffff' : 'var(--text-secondary)',
-              border: `1px solid ${activeTab === 'questions' ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              transition: 'all var(--transition-fast)'
-            }}
-          >
-            <HelpCircle size={16} />
-            <span>Interview Q&A ({subjectContent.counts.questions})</span>
-          </button>
-
-          <button
-            onClick={() => handleTabChange('mcqs')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.55rem 1.15rem',
-              borderRadius: 'var(--radius-md)',
-              background: activeTab === 'mcqs' ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
-              color: activeTab === 'mcqs' ? '#ffffff' : 'var(--text-secondary)',
-              border: `1px solid ${activeTab === 'mcqs' ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              transition: 'all var(--transition-fast)'
-            }}
-          >
-            <Brain size={16} />
-            <span>Practice MCQs ({subjectContent.counts.mcqs})</span>
-          </button>
-
-          <button
-            onClick={() => handleTabChange('flashcards')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              padding: '0.55rem 1.15rem',
-              borderRadius: 'var(--radius-md)',
-              background: activeTab === 'flashcards' ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
-              color: activeTab === 'flashcards' ? '#ffffff' : 'var(--text-secondary)',
-              border: `1px solid ${activeTab === 'flashcards' ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-              fontSize: '0.85rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              transition: 'all var(--transition-fast)'
-            }}
-          >
-            <Layers size={16} />
-            <span>Flashcards ({subjectContent.counts.flashcards})</span>
-          </button>
-
-          {(subjectContent.counts.coding > 0 || subjectContent.counts.sql > 0) && (
-            <button
-              onClick={() => handleTabChange('problems')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.55rem 1.15rem',
-                borderRadius: 'var(--radius-md)',
-                background: activeTab === 'problems' ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
-                color: activeTab === 'problems' ? '#ffffff' : 'var(--text-secondary)',
-                border: `1px solid ${activeTab === 'problems' ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'all var(--transition-fast)'
-              }}
-            >
-              <Code2 size={16} />
-              <span>Practice Problems ({subjectContent.counts.coding + subjectContent.counts.sql})</span>
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* TAB 1: LESSONS */}
@@ -298,14 +333,8 @@ export default function SubjectDetail() {
               <select
                 value={filterDifficulty}
                 onChange={(e) => setFilterDifficulty(e.target.value)}
-                style={{
-                  padding: '0.4rem 0.85rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  fontSize: '0.825rem',
-                  color: 'var(--text-primary)'
-                }}
+                className="form-input"
+                style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.9rem' }}
               >
                 <option value="all">All Difficulties</option>
                 <option value="easy">Easy</option>
@@ -316,14 +345,8 @@ export default function SubjectDetail() {
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
-                style={{
-                  padding: '0.4rem 0.85rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  fontSize: '0.825rem',
-                  color: 'var(--text-primary)'
-                }}
+                className="form-input"
+                style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.9rem' }}
               >
                 <option value="all">All Statuses</option>
                 <option value="completed">Completed Only</option>
@@ -350,11 +373,7 @@ export default function SubjectDetail() {
               }}
             />
           ) : (
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-              gap: '1.25rem'
-            }}>
+            <div className="safe-grid">
               {filteredTopics.map(topic => (
                 <TopicCard
                   key={topic.id}
@@ -533,6 +552,8 @@ export default function SubjectDetail() {
           ) : subjectQuizActive ? (
             <QuizAssessmentRunner
               initialSubject={subjectContent.slug}
+              mcqs={subjectContent.mcqs}
+              subjects={publishedSubjects}
               onAssessmentComplete={() => progress.refresh()}
               onExit={() => setSubjectQuizActive(false)}
             />
@@ -550,19 +571,7 @@ export default function SubjectDetail() {
                 <button
                   type="button"
                   onClick={() => setSubjectQuizActive(true)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                    padding: '0.6rem 1.15rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--accent-primary)',
-                    color: '#ffffff',
-                    border: 'none',
-                    fontWeight: 700,
-                    fontSize: '0.875rem',
-                    cursor: 'pointer'
-                  }}
+                  className="btn-primary btn-sm"
                 >
                   <Play size={15} fill="currentColor" />
                   <span>Start Subject Quiz</span>
@@ -593,36 +602,25 @@ export default function SubjectDetail() {
             />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+              <div className="surface-card surface-card-padded" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: '1rem' }}>
+                  <div className="card-title" style={{ marginBottom: '0.2rem' }}>
                     {subjectContent.shortTitle} Spaced-Repetition Deck ({subjectContent.flashcards.length} Cards)
                   </div>
-                  <div style={{ fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                     Practice active recall with SM-2 scheduling or quickly mark familiar cards below
                   </div>
                 </div>
                 <Link
                   to={`/flashcards?mode=review&subject=${encodeURIComponent(subjectContent.slug)}`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                    padding: '0.6rem 1.15rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--accent-primary)',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    fontSize: '0.875rem',
-                    textDecoration: 'none'
-                  }}
+                  className="btn-primary btn-sm"
                 >
                   <Play size={15} fill="currentColor" />
                   <span>Start {subjectContent.shortTitle} Spaced Review</span>
                 </Link>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.5rem' }}>
+              <div className="safe-grid">
                 {subjectContent.flashcards.map((card, idx) => (
                   <Flashcard
                     key={card.id || idx}

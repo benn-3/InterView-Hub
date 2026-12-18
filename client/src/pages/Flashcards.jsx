@@ -21,8 +21,8 @@ import {
   computeRevisionDashboardStats,
   isFrequentlyForgotten
 } from '../../../shared/utils/spacedRepetition.js';
-import { flashcardsData } from '../data/flashcards';
-import { allMarkdownTopics, matchesSubject } from '../contentRegistry';
+import { matchesSubject } from '../contentRegistry';
+import { usePublishedContent } from '../hooks/usePublishedContent';
 import { useAuth } from '../context/AuthContext';
 import { flashcardApi } from '../services/api';
 import {
@@ -90,18 +90,26 @@ export default function Flashcards() {
   const [visibleGridCount, setVisibleGridCount] = useState(GRID_PAGE_SIZE);
   const [browseFeedback, setBrowseFeedback] = useState('');
 
+  const {
+    items: flashcardsData,
+    loading: loadingCards,
+    error: cardsError,
+    reload: reloadCards,
+  } = usePublishedContent('flashcards', { limit: 500 });
+  const { items: allMarkdownTopics } = usePublishedContent('materials', { limit: 500 });
+
   const cardsById = useMemo(() => {
     const map = new Map();
     for (const c of flashcardsData) {
       map.set(c.id, c);
     }
     return map;
-  }, []);
+  }, [flashcardsData]);
 
   const subjects = useMemo(() => {
     const set = new Set(flashcardsData.map((c) => c.subject).filter(Boolean));
     return Array.from(set).sort();
-  }, []);
+  }, [flashcardsData]);
 
   const topicMapById = useMemo(() => {
     const map = new Map();
@@ -109,7 +117,7 @@ export default function Flashcards() {
       map.set(t.id, t);
     }
     return map;
-  }, []);
+  }, [allMarkdownTopics]);
 
   const getTopicsForSubject = useCallback(
     (subj) => {
@@ -126,7 +134,7 @@ export default function Flashcards() {
         }))
         .sort((a, b) => a.title.localeCompare(b.title));
     },
-    [topicMapById]
+    [flashcardsData, topicMapById]
   );
 
   const setupTopics = useMemo(
@@ -253,12 +261,12 @@ export default function Flashcards() {
         }
       }
     },
-    [isAuthenticated]
+    [flashcardsData, isAuthenticated]
   );
 
   // Handle deep-link ?mode=review&subject=...&topic=...&filter=...
   useEffect(() => {
-    if (deepLinkHandledRef.current) return;
+    if (deepLinkHandledRef.current || flashcardsData.length === 0) return;
     const modeParam = searchParams.get('mode');
     const subjectParam = searchParams.get('subject');
     const topicParam = searchParams.get('topic');
@@ -303,7 +311,7 @@ export default function Flashcards() {
       reviewLogs: localLogs,
       currentStreak: streak.currentStreak || 0
     });
-  }, [localLogs, schedulesMap]);
+  }, [flashcardsData, localLogs, schedulesMap]);
 
   // Keep user's local/merged schedule stats accurate while adopting cloud streak if higher
   const dashboardStats = useMemo(() => {
@@ -325,7 +333,7 @@ export default function Flashcards() {
       shuffle: false,
       matchesSubjectFn: matchesSubject
     }).length;
-  }, [schedulesMap, setupMode, setupSubject, setupTopicId]);
+  }, [flashcardsData, schedulesMap, setupMode, setupSubject, setupTopicId]);
 
   const filteredBrowseCards = useMemo(() => {
     const result = flashcardsData.filter((card) => {
@@ -373,6 +381,7 @@ export default function Flashcards() {
     }
     return result;
   }, [
+    flashcardsData,
     schedulesMap,
     selectedDifficulty,
     selectedSubject,
@@ -541,6 +550,25 @@ export default function Flashcards() {
             <History size={15} /> Review History ({combinedHistoryLogs.length})
           </button>
         </div>
+      )}
+
+      {loadingCards && flashcardsData.length === 0 && (
+        <div className="surface-card" aria-busy="true" aria-label="Loading published flashcards">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <div className="route-loader-bar" style={{ width: '40%', height: '22px' }} />
+            <div className="route-loader-card" style={{ height: '180px' }} />
+          </div>
+        </div>
+      )}
+
+      {cardsError && flashcardsData.length === 0 && (
+        <EmptyState
+          type="content"
+          title="Unable to load published flashcards"
+          description={cardsError}
+          actionText="Retry"
+          onAction={reloadCards}
+        />
       )}
 
       {activeTab === 'session' && activeSession && (

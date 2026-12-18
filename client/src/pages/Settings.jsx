@@ -121,39 +121,31 @@ export default function SettingsPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem', maxWidth: '780px' }}>
-      <div>
-        <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>Preferences & Settings</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Configure application theme, data management, and storage controls
-        </p>
+    <div className="page-stack" style={{ maxWidth: '820px' }}>
+      <div className="page-header">
+        <div>
+          <span className="ot-eyebrow">Workspace Configuration</span>
+          <h1 className="page-title" style={{ marginTop: '0.25rem' }}>Preferences & Settings</h1>
+          <p className="page-subtitle">
+            Configure application theme, daily targets, and cloud or browser storage controls.
+          </p>
+        </div>
       </div>
 
       {statusMessage && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.85rem 1.25rem',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--accent-success-light)',
-          color: 'var(--accent-success)',
-          border: '1px solid rgba(16, 185, 129, 0.3)',
-          fontWeight: 600,
-          fontSize: '0.9rem'
-        }}>
+        <div className="status-banner status-banner-success" style={{ padding: '0.85rem 1.25rem', borderRadius: 'var(--radius-md)' }}>
           <CheckCircle2 size={18} />
           <span>{statusMessage}</span>
         </div>
       )}
 
       {/* Google Account & Cloud Synchronization */}
-      <div className="glass-panel" style={{ padding: '1.75rem' }}>
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div className="surface-card surface-card-padded">
+        <h2 className="card-title" style={{ marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           {isAuthenticated ? <ShieldCheck size={20} color="var(--accent-success)" /> : <Cloud size={20} color="var(--accent-primary)" />}
           <span>Account & Cloud Sync</span>
         </h2>
-        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
+        <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
           {isAuthenticated
             ? 'Your account is connected via Google Single Sign-On. Study records are stored securely in MongoDB Atlas.'
             : 'Sign in with Google to backup your progress, sync bookmarks, and record quiz telemetry to your MongoDB Atlas cloud account.'}
@@ -167,7 +159,7 @@ export default function SettingsPage() {
             flexWrap: 'wrap',
             gap: '1rem',
             padding: '1rem 1.25rem',
-            borderRadius: 'var(--radius-md)',
+            borderRadius: 'var(--radius-lg)',
             background: 'var(--bg-tertiary)',
             border: '1px solid var(--border-color)'
           }}>
@@ -175,34 +167,23 @@ export default function SettingsPage() {
               {user?.picture ? (
                 <img src={user.picture} alt={user.name} style={{ width: '44px', height: '44px', borderRadius: '50%' }} />
               ) : (
-                <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'var(--accent-primary)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
+                <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'var(--surface-navy)', color: 'var(--ot-cream)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
                   {user?.name?.charAt(0) || 'U'}
                 </div>
               )}
               <div>
                 <div style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-primary)' }}>{user?.name}</div>
                 <div style={{ fontSize: '0.825rem', color: 'var(--text-muted)' }}>{user?.email}</div>
-                <div style={{ fontSize: '0.725rem', color: 'var(--accent-success)', fontWeight: 600, marginTop: '0.2rem' }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--accent-success)', fontWeight: 600, marginTop: '0.2rem' }}>
                   Google Sub: {user?.googleSub?.slice(0, 12)}... • Active Session
                 </div>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={logout}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.5rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'rgba(239, 68, 68, 0.1)',
-                color: 'var(--accent-danger)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
+              className="btn-danger btn-sm"
             >
               <LogOut size={15} />
               <span>Sign Out</span>
@@ -210,8 +191,8 @@ export default function SettingsPage() {
           </div>
         ) : (
           <div style={{
-            padding: '1.25rem',
-            borderRadius: 'var(--radius-md)',
+            padding: '1.15rem 1.25rem',
+            borderRadius: 'var(--radius-lg)',
             background: 'var(--bg-tertiary)',
             border: '1px solid var(--border-color)',
             display: 'flex',
@@ -222,26 +203,15 @@ export default function SettingsPage() {
           }}>
             <div>
               <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>Guest Mode</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                 Progress is currently saved only in your local browser storage.
               </div>
             </div>
 
             <button
+              type="button"
               onClick={() => setLoginModalOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                padding: '0.55rem 1.15rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--accent-primary)',
-                color: '#ffffff',
-                border: 'none',
-                fontSize: '0.875rem',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
+              className="btn-primary btn-sm"
             >
               <LogIn size={16} />
               <span>Sign In with Google</span>
@@ -253,41 +223,57 @@ export default function SettingsPage() {
       <GoogleLoginModal isOpen={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
 
       {/* Theme Selection */}
-      <div className="glass-panel" style={{ padding: '1.75rem' }}>
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem' }}>
+      <div className="surface-card surface-card-padded">
+        <h2 className="card-title" style={{ marginBottom: '0.45rem' }}>
           Display Theme
         </h2>
-        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
-          Select your preferred appearance mode for long study sessions.
+        <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
+          Switch between Warm Cream daylight editorial mode and Obsidian midnight contrast mode.
         </p>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
+        <div className="safe-grid-sm">
           {[
-            { id: 'dark', label: 'Dark Mode', icon: Moon },
-            { id: 'light', label: 'Light Mode', icon: Sun }
+            { id: 'dark', label: 'Obsidian Dark', subtitle: 'Deep black & midnight navy', swatch: '#030409', ink: '#EFEEE3', icon: Moon },
+            { id: 'light', label: 'Warm Cream Light', subtitle: 'Editorial parchment & ink', swatch: '#EFEEE3', ink: '#030409', icon: Sun }
           ].map(t => {
             const Icon = t.icon;
             const isSelected = currentTheme === t.id;
             return (
               <button
+                type="button"
                 key={t.id}
                 onClick={() => handleThemeChange(t.id)}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.75rem',
-                  padding: '1rem',
-                  borderRadius: 'var(--radius-md)',
-                  background: isSelected ? 'var(--accent-primary-light)' : 'var(--bg-tertiary)',
-                  border: `2px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                  color: isSelected ? 'var(--accent-primary)' : 'var(--text-primary)',
-                  fontWeight: 600,
-                  fontSize: '0.9rem',
+                  justifyContent: 'space-between',
+                  gap: '0.85rem',
+                  padding: '1rem 1.15rem',
+                  borderRadius: 'var(--radius-lg)',
+                  background: isSelected ? 'var(--surface-navy)' : 'var(--bg-tertiary)',
+                  border: `1.5px solid ${isSelected ? 'var(--surface-navy)' : 'var(--border-color)'}`,
+                  color: isSelected ? 'var(--ot-cream)' : 'var(--text-primary)',
+                  textAlign: 'left',
                   transition: 'all var(--transition-fast)'
                 }}
               >
-                <Icon size={20} />
-                <span>{t.label}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                  <Icon size={18} />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{t.label}</div>
+                    <div style={{ fontSize: '0.76rem', color: isSelected ? '#D0D7EA' : 'var(--text-secondary)' }}>{t.subtitle}</div>
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: '26px',
+                    height: '26px',
+                    borderRadius: '50%',
+                    background: t.swatch,
+                    border: `2px solid ${t.ink}`
+                  }}
+                />
               </button>
             );
           })}
@@ -295,17 +281,17 @@ export default function SettingsPage() {
       </div>
 
       {/* Daily Study Goals */}
-      <div className="glass-panel" style={{ padding: '1.75rem' }}>
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem' }}>
+      <div className="surface-card surface-card-padded">
+        <h2 className="card-title" style={{ marginBottom: '0.45rem' }}>
           Daily Study Goals
         </h2>
-        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
+        <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
           Customize your daily targets shown on the Dashboard and synced with your profile.
         </p>
 
-        <form onSubmit={handleSaveGoals} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', alignItems: 'end' }}>
+        <form onSubmit={handleSaveGoals} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '1rem', alignItems: 'end' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginBottom: '0.45rem' }}>
               Daily Topics Target (1–50)
             </label>
             <input
@@ -314,20 +300,12 @@ export default function SettingsPage() {
               max={50}
               value={dailyTopicsGoal}
               onChange={(e) => setDailyTopicsGoal(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '0.55rem 0.8rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.9rem'
-              }}
+              className="form-input"
             />
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', marginBottom: '0.45rem' }}>
               Daily Coding/SQL Target (1–100)
             </label>
             <input
@@ -336,82 +314,49 @@ export default function SettingsPage() {
               max={100}
               value={dailyQuestionsGoal}
               onChange={(e) => setDailyQuestionsGoal(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '0.55rem 0.8rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.9rem'
-              }}
+              className="form-input"
             />
           </div>
 
-          <button
-            type="submit"
-            style={{
-              padding: '0.6rem 1.15rem',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--accent-primary)',
-              color: '#ffffff',
-              border: 'none',
-              fontSize: '0.875rem',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
+          <button type="submit" className="btn-primary">
             Save Goals
           </button>
         </form>
       </div>
 
       {/* Data Management Actions */}
-      <div className="glass-panel" style={{ padding: '1.75rem' }}>
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.5rem' }}>
+      <div className="surface-card surface-card-padded">
+        <h2 className="card-title" style={{ marginBottom: '0.45rem' }}>
           Data & Cloud Sync Management
         </h2>
-        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
+        <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', marginBottom: '1.35rem' }}>
           {isAuthenticated
             ? 'Clearing bookmarks or resetting progress updates both your browser storage and your MongoDB cloud profile.'
             : 'Progress is stored in your local browser storage until you sign in with Google.'}
         </p>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           {/* Clear Bookmarks */}
           <div style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            padding: '1rem',
-            borderRadius: 'var(--radius-md)',
+            padding: '1rem 1.15rem',
+            borderRadius: 'var(--radius-lg)',
             background: 'var(--bg-tertiary)',
+            border: '1px solid var(--border-color)',
             flexWrap: 'wrap',
             gap: '0.75rem'
           }}>
             <div>
-              <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.925rem' }}>
+              <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.92rem' }}>
                 Clear Bookmarks
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 Remove all pinned bookmarks from your repository
               </div>
             </div>
-            <button
-              onClick={() => triggerAction('bookmarks')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                padding: '0.45rem 0.9rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-secondary)',
-                fontSize: '0.825rem',
-                fontWeight: 600
-              }}
-            >
+            <button type="button" onClick={() => triggerAction('bookmarks')} className="btn-secondary btn-sm">
               <Bookmark size={14} />
               <span>Clear Bookmarks</span>
             </button>
@@ -422,35 +367,22 @@ export default function SettingsPage() {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            padding: '1rem',
-            borderRadius: 'var(--radius-md)',
+            padding: '1rem 1.15rem',
+            borderRadius: 'var(--radius-lg)',
             background: 'var(--bg-tertiary)',
+            border: '1px solid var(--border-color)',
             flexWrap: 'wrap',
             gap: '0.75rem'
           }}>
             <div>
-              <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.925rem' }}>
+              <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.92rem' }}>
                 Clear Personal Notes
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 Delete all topic notes and code annotations
               </div>
             </div>
-            <button
-              onClick={() => triggerAction('notes')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                padding: '0.45rem 0.9rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-secondary)',
-                fontSize: '0.825rem',
-                fontWeight: 600
-              }}
-            >
+            <button type="button" onClick={() => triggerAction('notes')} className="btn-secondary btn-sm">
               <FileEdit size={14} />
               <span>Clear Notes</span>
             </button>
@@ -461,14 +393,15 @@ export default function SettingsPage() {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            padding: '1rem',
-            borderRadius: 'var(--radius-md)',
+            padding: '1rem 1.15rem',
+            borderRadius: 'var(--radius-lg)',
             background: 'var(--bg-tertiary)',
+            border: '1px solid var(--border-color)',
             flexWrap: 'wrap',
             gap: '0.75rem'
           }}>
             <div>
-              <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.925rem' }}>
+              <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.92rem' }}>
                 Reset Preparation Progress
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
@@ -476,18 +409,13 @@ export default function SettingsPage() {
               </div>
             </div>
             <button
+              type="button"
               onClick={() => triggerAction('progress')}
+              className="btn-secondary btn-sm"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                padding: '0.45rem 0.9rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--accent-warning-light)',
-                border: '1px solid rgba(245, 158, 11, 0.4)',
-                color: 'var(--accent-warning)',
-                fontSize: '0.825rem',
-                fontWeight: 600
+                background: 'var(--status-warning-bg)',
+                borderColor: 'var(--status-warning-border)',
+                color: 'var(--status-warning-text)'
               }}
             >
               <RotateCcw size={14} />
@@ -500,35 +428,25 @@ export default function SettingsPage() {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            padding: '1rem',
-            borderRadius: 'var(--radius-md)',
-            background: 'rgba(239, 68, 68, 0.06)',
-            border: '1px solid rgba(239, 68, 68, 0.2)',
+            padding: '1rem 1.15rem',
+            borderRadius: 'var(--radius-lg)',
+            background: 'var(--status-danger-bg)',
+            border: '1px solid var(--status-danger-border)',
             flexWrap: 'wrap',
             gap: '0.75rem'
           }}>
             <div>
-              <div style={{ fontWeight: 600, color: 'var(--accent-danger)', fontSize: '0.925rem' }}>
+              <div style={{ fontWeight: 700, color: 'var(--status-danger-text)', fontSize: '0.92rem' }}>
                 Factory Reset (Delete Everything)
               </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 Wipe all records, history, streaks, and settings permanently
               </div>
             </div>
             <button
+              type="button"
               onClick={() => triggerAction('all')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                padding: '0.45rem 0.95rem',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--accent-danger)',
-                border: 'none',
-                color: '#ffffff',
-                fontSize: '0.825rem',
-                fontWeight: 700
-              }}
+              className="btn-danger btn-sm"
             >
               <Trash2 size={14} />
               <span>Reset All Data</span>

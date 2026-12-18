@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { mcqsData } from '../../data/mcqs';
 import { CURRICULUM_SUBJECTS, matchesSubject } from '../../contentRegistry';
+import { usePublishedContent } from '../../hooks/usePublishedContent';
 import { quizApi } from '../../services/api';
 import {
   recordAssessmentLocalProgress,
@@ -26,9 +26,40 @@ import '../../styles/mcqs.css';
 export default function QuizAssessmentRunner({
   initialSubject = 'all',
   presetSession = null,
+  mcqs: mcqsProp = null,
+  subjects: subjectsProp = null,
   onAssessmentComplete,
   onExit,
 }) {
+  const publishedMcqsRes = usePublishedContent('mcqs', {
+    limit: 500,
+    enabled: !Array.isArray(mcqsProp),
+  });
+  const publishedSubjectsRes = usePublishedContent('subjects', {
+    limit: 100,
+    enabled: !Array.isArray(subjectsProp),
+  });
+
+  const mcqsData = useMemo(
+    () => (Array.isArray(mcqsProp) ? mcqsProp : publishedMcqsRes.items),
+    [mcqsProp, publishedMcqsRes.items]
+  );
+
+  const subjectList = useMemo(() => {
+    const raw = Array.isArray(subjectsProp) ? subjectsProp : publishedSubjectsRes.items;
+    if (raw.length > 0) {
+      return raw.map((s) => ({
+        slug: s.slug || s.id || s.itemId,
+        shortTitle: s.shortTitle || s.title,
+        title: s.title,
+        category: s.category,
+      }));
+    }
+    return CURRICULUM_SUBJECTS;
+  }, [subjectsProp, publishedSubjectsRes.items]);
+
+  const contentLoading = !Array.isArray(mcqsProp) && publishedMcqsRes.loading;
+  const contentError = !Array.isArray(mcqsProp) ? publishedMcqsRes.error : '';
   // Phase: 'config' | 'active' | 'results'
   const [phase, setPhase] = useState('config');
 
@@ -96,6 +127,7 @@ export default function QuizAssessmentRunner({
     if (!presetSession || !Array.isArray(presetSession.questionIds) || presetSession.questionIds.length === 0) {
       return;
     }
+    if (mcqsData.length === 0) return;
     const idSet = new Set(presetSession.questionIds);
     const byId = new Map(mcqsData.map((q) => [q.id, q]));
     const resolved = presetSession.questionIds
@@ -138,7 +170,7 @@ export default function QuizAssessmentRunner({
     setPendingSyncPayload(null);
     setSubmitNotice('');
     setPhase('active');
-  }, [presetSession]);
+  }, [presetSession, mcqsData]);
 
   // Restore active assessment state across browser refreshes
   useEffect(() => {
@@ -226,15 +258,15 @@ export default function QuizAssessmentRunner({
       if (difficulty !== 'all' && q.difficulty !== difficulty) return false;
       return true;
     }).length;
-  }, [subjectSlug, difficulty]);
+  }, [mcqsData, subjectSlug, difficulty]);
 
   const selectedSubjectLabel = useMemo(() => {
     if (subjectSlug === 'all') return 'All Subjects';
-    const found = CURRICULUM_SUBJECTS.find(
+    const found = subjectList.find(
       (s) => s.slug === subjectSlug || matchesSubject(s.slug, subjectSlug)
     );
     return found ? found.shortTitle : subjectSlug;
-  }, [subjectSlug]);
+  }, [subjectList, subjectSlug]);
 
   const submitAssessment = useCallback(async (timedOut = false) => {
     if (submittingRef.current) return;
@@ -502,9 +534,34 @@ export default function QuizAssessmentRunner({
   };
 
   if (phase === 'config') {
+    if (contentLoading && mcqsData.length === 0) {
+      return (
+        <section className="surface-card" aria-busy="true" aria-label="Loading published questions">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <div className="route-loader-bar" style={{ width: '42%', height: '22px' }} />
+            <div className="route-loader-bar" style={{ width: '75%' }} />
+            <div className="route-loader-card" style={{ height: '140px' }} />
+          </div>
+        </section>
+      );
+    }
+
+    if (contentError && mcqsData.length === 0) {
+      return (
+        <section className="surface-card" role="alert">
+          <h3 style={{ marginBottom: '0.4rem' }}>Unable to load published assessment questions</h3>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }}>{contentError}</p>
+          <button type="button" className="btn-primary" onClick={publishedMcqsRes.reload}>
+            Retry
+          </button>
+        </section>
+      );
+    }
+
     return (
       <QuizConfigPanel
         mcqsData={mcqsData}
+        subjects={subjectList}
         subjectSlug={subjectSlug}
         difficulty={difficulty}
         questionCount={questionCount}

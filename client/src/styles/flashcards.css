@@ -427,8 +427,8 @@
   flex-direction: column;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
   min-width: 0;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
@@ -444,7 +444,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-5);
   background: var(--bg-tertiary);
   border-bottom: 1px solid var(--border-color);
 }
@@ -491,8 +491,8 @@
 /* Interactive Flip Body (Semantic Button - No Nested Interactive Elements) */
 .fc-flip-surface {
   width: 100%;
-  min-height: 220px;
-  padding: var(--space-6) var(--space-5);
+  min-height: 250px;
+  padding: var(--space-7) var(--space-6);
   background: var(--bg-card);
   color: var(--text-primary);
   border: none;
@@ -502,12 +502,12 @@
   flex-direction: column;
   justify-content: space-between;
   gap: var(--space-4);
-  transition: background-color var(--transition-fast);
+  transition: background-color var(--transition-normal), color var(--transition-normal), transform var(--transition-fast);
 }
 
 .fc-card--compact .fc-flip-surface {
-  min-height: 175px;
-  padding: var(--space-5) var(--space-4);
+  min-height: 185px;
+  padding: var(--space-5);
 }
 
 .fc-flip-surface:hover {
@@ -520,7 +520,29 @@
 }
 
 .fc-flip-surface--answer {
-  background: var(--bg-secondary);
+  background: var(--surface-navy);
+  color: #ffffff;
+  --text-primary: #ffffff;
+  --text-secondary: #d0d7ea;
+  --text-muted: #aebbd8;
+}
+
+.fc-flip-surface--answer:hover {
+  background: #0D1E6A;
+}
+
+.fc-flip-surface--answer .fc-flip-cue {
+  color: #aebbd8;
+}
+
+.fc-flip-surface--answer .fc-answer-body {
+  color: #ffffff;
+}
+
+.fc-flip-surface--answer .fc-tag {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(208, 215, 234, 0.28);
+  color: #efeee3;
 }
 
 .fc-side-header {
@@ -532,21 +554,22 @@
 }
 
 .fc-side-kicker {
+  font-family: var(--font-heading);
   font-size: var(--text-meta);
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--accent-primary);
 }
 
 .fc-side-kicker--answer {
-  color: var(--status-success-text);
+  color: var(--ot-olive);
 }
 
 .fc-flip-cue {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.35rem;
   font-size: var(--text-meta);
   font-weight: 600;
   color: var(--text-muted);
@@ -554,9 +577,10 @@
 
 .fc-question-body {
   font-family: var(--font-heading);
-  font-size: 1.15rem;
+  font-size: 1.28rem;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 1.42;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
   word-break: break-word;
 }
@@ -673,8 +697,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.15rem;
-  min-height: 52px;
-  padding: 0.45rem 0.5rem;
+  min-height: 54px;
+  padding: 0.5rem 0.65rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--bg-card);

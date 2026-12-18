@@ -1,6 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Filter, Layers, BookOpen } from 'lucide-react';
-import { getAllSubjects } from '../contentRegistry';
+import { Search, Filter } from 'lucide-react';
+import { matchesSubject } from '../contentRegistry';
+import { interviewQuestionsData } from '../data/interviewQuestions';
+import { usePublishedContent } from '../hooks/usePublishedContent';
 import { getCompletedTopics } from '../utils/storage';
 import { useProgress } from '../hooks/useProgress';
 import SubjectCard from '../components/common/SubjectCard';
@@ -9,7 +11,42 @@ import EmptyState from '../components/common/EmptyState';
 export default function Subjects() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const subjects = useMemo(() => getAllSubjects(), []);
+
+  const {
+    items: rawSubjects,
+    loading: loadingSubjects,
+    error: subjectsError,
+    reload: reloadSubjects,
+  } = usePublishedContent('subjects', { limit: 100 });
+  const { items: publishedMaterials, loading: loadingMaterials } = usePublishedContent('materials', {
+    limit: 500,
+  });
+  const { items: publishedMcqs } = usePublishedContent('mcqs', { limit: 500 });
+
+  const subjects = useMemo(() => {
+    return rawSubjects.map((s) => {
+      const slug = s.slug || s.id || s.itemId;
+      const topics = publishedMaterials.filter((m) =>
+        matchesSubject(m.subjectId || m.subject, slug)
+      );
+      const mcqsCount = publishedMcqs.filter((q) => matchesSubject(q.subject, slug)).length;
+      const questionsCount = interviewQuestionsData.filter((q) =>
+        matchesSubject(q.subject, slug)
+      ).length;
+      return {
+        ...s,
+        slug,
+        shortTitle: s.shortTitle || s.title,
+        topics,
+        counts: {
+          topics: topics.length,
+          questions: questionsCount,
+          mcqs: mcqsCount,
+        },
+      };
+    });
+  }, [rawSubjects, publishedMaterials, publishedMcqs]);
+
   const progress = useProgress();
   const completedIds = getCompletedTopics();
 
@@ -36,72 +73,52 @@ export default function Subjects() {
   }, [subjects, searchTerm, selectedCategory]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-      {/* Header bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1.25rem' }}>
-        <div>
-          <span style={{ fontSize: '0.8rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--accent-primary)' }}>
-            Curriculum Library
+    <div className="page-stack">
+      <header className="page-header">
+        <div className="page-header-meta">
+          <span className="ot-eyebrow">
+            <span className="ot-eyebrow-dot" aria-hidden="true" />
+            <span>Curriculum Library</span>
           </span>
-          <h1 style={{ fontSize: '2.25rem', fontWeight: 800, margin: '0.25rem 0' }}>
-            Technical Subjects
-          </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            Complete master syllabus for software engineering & infrastructure interviews
+          <h1 className="page-title">Technical Subjects</h1>
+          <p className="page-subtitle">
+            Complete structured syllabus across software engineering, core CS, data, cloud, and AI tracks.
           </p>
         </div>
 
-        {/* Search input filter */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.65rem',
-          padding: '0.55rem 1rem',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-secondary)',
-          border: '1px solid var(--border-color)',
-          width: '100%',
-          maxWidth: '320px'
-        }}>
-          <Search size={18} color="var(--text-muted)" />
+        <div style={{ position: 'relative', width: '100%', maxWidth: '340px' }}>
+          <Search
+            size={17}
+            color="var(--text-muted)"
+            aria-hidden="true"
+            style={{ position: 'absolute', left: '0.9rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+          />
+          <label htmlFor="subjects-search-input" className="sr-only">Search subjects</label>
           <input
+            id="subjects-search-input"
             type="text"
+            className="form-input"
             placeholder="Search subjects..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: 'var(--text-primary)',
-              fontSize: '0.875rem',
-              width: '100%'
-            }}
+            style={{ paddingLeft: '2.5rem', borderRadius: 'var(--radius-pill)' }}
           />
         </div>
-      </div>
+      </header>
 
       {/* Category Pills Filter */}
-      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-muted)', fontSize: '0.85rem', marginRight: '0.5rem' }}>
-          <Filter size={14} />
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }} role="group" aria-label="Filter by subject category">
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-muted)', fontSize: '0.82rem', fontWeight: 600, marginRight: '0.35rem' }}>
+          <Filter size={14} aria-hidden="true" />
           <span>Category:</span>
         </div>
         {categories.map(cat => (
           <button
             key={cat}
+            type="button"
             onClick={() => setSelectedCategory(cat)}
-            style={{
-              padding: '0.35rem 0.85rem',
-              borderRadius: 'var(--radius-full)',
-              background: selectedCategory === cat ? 'var(--accent-primary)' : 'var(--bg-card)',
-              color: selectedCategory === cat ? '#ffffff' : 'var(--text-secondary)',
-              border: `1px solid ${selectedCategory === cat ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all var(--transition-fast)'
-            }}
+            className={`lh-filter-pill ${selectedCategory === cat ? 'active' : ''}`}
+            aria-pressed={selectedCategory === cat}
           >
             {cat}
           </button>
@@ -109,7 +126,23 @@ export default function Subjects() {
       </div>
 
       {/* Grid of Subject Cards */}
-      {filteredSubjects.length === 0 ? (
+      {(loadingSubjects || loadingMaterials) && subjects.length === 0 ? (
+        <div className="surface-card" aria-busy="true" aria-label="Loading published subjects">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <div className="route-loader-bar" style={{ width: '35%', height: '22px' }} />
+            <div className="route-loader-card" style={{ height: '180px' }} />
+            <div className="route-loader-card" style={{ height: '180px' }} />
+          </div>
+        </div>
+      ) : subjectsError && subjects.length === 0 ? (
+        <EmptyState
+          type="content"
+          title="Unable to load subjects"
+          description={subjectsError}
+          actionText="Retry"
+          onAction={reloadSubjects}
+        />
+      ) : filteredSubjects.length === 0 ? (
         <EmptyState
           type="content"
           title="No matching subjects found"
@@ -121,11 +154,7 @@ export default function Subjects() {
           }}
         />
       ) : (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-          gap: '1.5rem'
-        }}>
+        <div className="safe-grid">
           {filteredSubjects.map(subj => {
             const completedCount = subj.topics.filter(t => completedIds.includes(t.id)).length;
             const percent = subj.topics.length > 0

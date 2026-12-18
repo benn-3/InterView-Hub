@@ -1,53 +1,40 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, CheckCircle2, Bookmark, Star, AlertTriangle } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import DifficultyBadge from './DifficultyBadge';
 import ImportanceBadge from './ImportanceBadge';
 import BookmarkButton from './BookmarkButton';
 import CompletionButton from './CompletionButton';
-import { getSubjectMeta } from '../../utils/helpers';
 
 export default function TopicCard({
   topic,
   isCompleted = false,
   isBookmarked = false,
-  isImportant = false,
-  isDifficult = false,
   onToggleComplete,
-  onToggleBookmark,
-  onToggleImportant,
-  onToggleDifficult
+  onToggleBookmark
 }) {
-  const meta = getSubjectMeta(topic.subject);
-
   return (
-    <div
-      className="glass-panel"
+    <article
+      className="surface-card surface-card--interactive"
       style={{
-        padding: '1.25rem',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        position: 'relative',
-        transition: 'all var(--transition-fast)'
+        gap: 'var(--space-4)',
+        borderRadius: 'var(--radius-lg)'
       }}
     >
       <div>
-        {/* Header row: Subject badge + Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-          <span
-            style={{
-              fontSize: '0.75rem',
-              fontWeight: 700,
-              padding: '0.2rem 0.6rem',
-              borderRadius: 'var(--radius-full)',
-              background: meta.bg,
-              color: meta.color,
-              border: `1px solid ${meta.border}`
-            }}
-          >
-            {topic.subject}
-          </span>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '0.85rem',
+            gap: '0.5rem'
+          }}
+        >
+          <span className="badge badge-primary">{topic.subject}</span>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
             {onToggleBookmark && (
@@ -68,31 +55,31 @@ export default function TopicCard({
           </div>
         </div>
 
-        {/* Title */}
         <Link to={`/topic/${topic.id}`} style={{ textDecoration: 'none' }}>
           <h4
             style={{
-              fontSize: '1.1rem',
+              fontSize: '1.12rem',
               fontWeight: 700,
               color: 'var(--text-primary)',
-              marginBottom: '0.5rem',
-              lineHeight: 1.3
+              marginBottom: '0.6rem',
+              lineHeight: 1.28,
+              letterSpacing: '-0.02em'
             }}
           >
             {topic.title}
           </h4>
         </Link>
 
-        {/* Tags */}
         {topic.tags && topic.tags.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
             {topic.tags.slice(0, 3).map((tag, i) => (
               <span
                 key={i}
                 style={{
                   fontSize: '0.72rem',
-                  padding: '0.15rem 0.5rem',
-                  borderRadius: '4px',
+                  fontWeight: 600,
+                  padding: '0.18rem 0.55rem',
+                  borderRadius: 'var(--radius-pill)',
                   background: 'var(--bg-tertiary)',
                   color: 'var(--text-muted)'
                 }}
@@ -104,16 +91,16 @@ export default function TopicCard({
         )}
       </div>
 
-      {/* Footer row: Badges + View link */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingTop: '0.75rem',
-        borderTop: '1px solid var(--border-color)',
-        marginTop: '0.5rem'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingTop: '0.85rem',
+          borderTop: '1px solid var(--border-color)'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
           <DifficultyBadge difficulty={topic.difficulty} />
           {topic.importance === 'high' && <ImportanceBadge importance="high" />}
         </div>
@@ -123,16 +110,17 @@ export default function TopicCard({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '0.25rem',
-            fontSize: '0.85rem',
-            fontWeight: 600,
+            gap: '0.3rem',
+            fontFamily: 'var(--font-heading)',
+            fontSize: '0.84rem',
+            fontWeight: 700,
             color: 'var(--accent-primary)'
           }}
         >
-          <span>Read</span>
-          <ChevronRight size={16} />
+          <span>Open</span>
+          <ArrowRight size={15} aria-hidden="true" />
         </Link>
       </div>
-    </div>
+    </article>
   );
 }

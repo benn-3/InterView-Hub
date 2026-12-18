@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { verifyGoogleIdToken } from '../src/services/googleAuthService.js';
+import { dataService } from '../src/services/dataService.js';
+import { bootstrapMasterAdmin } from '../src/services/masterAdminBootstrapService.js';
 
 test('Backend Health & Security Test Suite', async (t) => {
   const app = createApp();
@@ -1932,6 +1934,537 @@ test('Backend Health & Security Test Suite', async (t) => {
       assert.equal(noahProg.progress.codingProgress.solved.length, 0);
       assert.equal(noahRead.readiness.overallScore, 0);
       assert.equal(noahRead.readiness.readyCategoriesCount, 0);
+    } finally {
+      server.close();
+    }
+  });
+
+  await t.test('19. Master Admin Control Center: bootstrap, RBAC, CSRF, session invalidation, CMS, audit logs & settings', async () => {
+    const server = app.listen(0);
+    const port = server.address().port;
+
+    try {
+      // 1. Create Master Owner + Delegated Admin + Regular Student via Google SSO
+      const ownerLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_masterowner' }),
+      });
+      const ownerJson = await ownerLogin.json();
+      assert.equal(ownerJson.user.role, 'user');
+
+      const adminLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_subadmin' }),
+      });
+      const adminCookieInitial = adminLogin.headers.get('set-cookie').split(';')[0];
+      const adminUserJson = await adminLogin.json();
+
+      const studentLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_studentgov' }),
+      });
+      const studentCookieInitial = studentLogin.headers.get('set-cookie').split(';')[0];
+      const studentJson = await studentLogin.json();
+
+      // 2. Unauthenticated & regular user rejected on Master Admin routes
+      const unauthDash = await fetch(`http://localhost:${port}/api/master-admin/dashboard`);
+      assert.equal(unauthDash.status, 401);
+
+      const userDash = await fetch(`http://localhost:${port}/api/master-admin/dashboard`, {
+        headers: { Cookie: studentCookieInitial },
+      });
+      assert.equal(userDash.status, 403);
+
+      // 3. One-time Master Admin bootstrap + duplicate Master Admin prevention
+      const promotedOwner = await bootstrapMasterAdmin({ email: ownerJson.user.email });
+      assert.equal(promotedOwner.role, 'master_admin');
+
+      await assert.rejects(
+        async () => bootstrapMasterAdmin({ email: adminUserJson.user.email }),
+        (err) => err.statusCode === 409
+      );
+
+      // Re-login as Master Admin to obtain fresh session + CSRF token
+      const masterSessionLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_masterowner' }),
+      });
+      const masterCookie = masterSessionLogin.headers.get('set-cookie').split(';')[0];
+      const masterJson = await masterSessionLogin.json();
+      assert.equal(masterJson.user.role, 'master_admin');
+      const csrf = masterJson.csrfToken;
+      assert.ok(csrf && csrf.length >= 16);
+
+      // 4. CSRF protection blocks cookie-authenticated Master Admin mutations without X-CSRF-Token
+      const noCsrfPromote = await fetch(`http://localhost:${port}/api/master-admin/admins/promote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: masterCookie },
+        body: JSON.stringify({ userId: adminUserJson.user.id, permissions: ['view_analytics'] }),
+      });
+      assert.equal(noCsrfPromote.status, 403);
+
+      // 5. Promote Admin -> invalidates subadmin old session & blocks regular admin from Master Admin routes
+      const promoteRes = await fetch(`http://localhost:${port}/api/master-admin/admins/promote`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: masterCookie,
+          'X-CSRF-Token': csrf,
+        },
+        body: JSON.stringify({ userId: adminUserJson.user.id, permissions: ['view_analytics', 'manage_content'] }),
+      });
+      assert.equal(promoteRes.status, 200);
+
+      const staleAdminCheck = await fetch(`http://localhost:${port}/api/progress`, {
+        headers: { Cookie: adminCookieInitial },
+      });
+      assert.equal(staleAdminCheck.status, 401);
+
+      const freshAdminLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_subadmin' }),
+      });
+      const freshAdminCookie = freshAdminLogin.headers.get('set-cookie').split(';')[0];
+      const freshAdminJson = await freshAdminLogin.json();
+      assert.equal(freshAdminJson.user.role, 'admin');
+
+      const adminBlockedMaster = await fetch(`http://localhost:${port}/api/master-admin/users`, {
+        headers: { Cookie: freshAdminCookie },
+      });
+      assert.equal(adminBlockedMaster.status, 403);
+
+      // Primary Master Admin cannot be deactivated or demoted
+      const selfDeactivate = await fetch(
+        `http://localhost:${port}/api/master-admin/users/${masterJson.user.id}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+          body: JSON.stringify({ isActive: false }),
+        }
+      );
+      assert.equal(selfDeactivate.status, 403);
+
+      const revokePrimary = await fetch(`http://localhost:${port}/api/master-admin/admins/revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+        body: JSON.stringify({}),
+      });
+      // Route requires :userId param; test direct revoke on master ID:
+      const revokeMasterId = await fetch(
+        `http://localhost:${port}/api/master-admin/admins/${masterJson.user.id}/revoke`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+        }
+      );
+      assert.equal(revokeMasterId.status, 403);
+      assert.ok([403, 404].includes(revokePrimary.status));
+
+      // Revoke regular admin -> back to user
+      const revokeAdminRes = await fetch(
+        `http://localhost:${port}/api/master-admin/admins/${adminUserJson.user.id}/revoke`,
+        {
+          method: 'POST',
+          headers: { Cookie: masterCookie, 'X-CSRF-Token': csrf },
+        }
+      );
+      assert.equal(revokeAdminRes.status, 200);
+      assert.equal((await revokeAdminRes.json()).user.role, 'user');
+
+      // 6. User deactivation blocks active session + login; reactivation restores login
+      const deactRes = await fetch(
+        `http://localhost:${port}/api/master-admin/users/${studentJson.user.id}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+          body: JSON.stringify({ isActive: false }),
+        }
+      );
+      assert.equal(deactRes.status, 200);
+
+      const studentAfterDeact = await fetch(`http://localhost:${port}/api/progress`, {
+        headers: { Cookie: studentCookieInitial },
+      });
+      assert.equal(studentAfterDeact.status, 403);
+
+      const blockedRelogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_studentgov' }),
+      });
+      assert.equal(blockedRelogin.status, 403);
+
+      const reactivateRes = await fetch(
+        `http://localhost:${port}/api/master-admin/users/${studentJson.user.id}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+          body: JSON.stringify({ isActive: true }),
+        }
+      );
+      assert.equal(reactivateRes.status, 200);
+
+      const restoredLogin = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_studentgov' }),
+      });
+      assert.equal(restoredLogin.status, 200);
+      const restoredStudentCookie = restoredLogin.headers.get('set-cookie').split(';')[0];
+
+      // 7. Content CMS CRUD, Publish, Soft Delete, Restore, Versioning & Student Safety
+      const createMcqRes = await fetch(`http://localhost:${port}/api/master-admin/content/mcqs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+        body: JSON.stringify({
+          itemId: 'mcq_master_cms_1',
+          subject: 'DSA',
+          difficulty: 'easy',
+          question: 'Master Admin created question?',
+          options: ['Yes', 'No'],
+          answer: 0,
+        }),
+      });
+      assert.equal(createMcqRes.status, 201);
+
+      const pubCheck = await fetch(`http://localhost:${port}/api/learning/published-content/mcqs`, {
+        headers: { Cookie: restoredStudentCookie },
+      });
+      assert.equal(pubCheck.status, 200);
+      const pubJson = await pubCheck.json();
+      assert.equal(pubJson.items.some((m) => m.itemId === 'mcq_master_cms_1'), true);
+      assert.equal(pubJson.items.some((m) => 'answer' in m), false);
+
+      const delMcqRes = await fetch(
+        `http://localhost:${port}/api/master-admin/content/mcqs/mcq_master_cms_1`,
+        {
+          method: 'DELETE',
+          headers: { Cookie: masterCookie, 'X-CSRF-Token': csrf },
+        }
+      );
+      assert.equal(delMcqRes.status, 200);
+
+      const verRes = await fetch(
+        `http://localhost:${port}/api/master-admin/content/mcqs/mcq_master_cms_1/versions`,
+        { headers: { Cookie: masterCookie } }
+      );
+      assert.equal(verRes.status, 200);
+      assert.ok((await verRes.json()).versions.length >= 2);
+
+      // 8. Analytics, Monitoring, Audit Logs & Platform Settings
+      const [dashOk, analyticsOk, monOk, auditOk, settingsPatch] = await Promise.all([
+        fetch(`http://localhost:${port}/api/master-admin/dashboard`, { headers: { Cookie: masterCookie } }),
+        fetch(`http://localhost:${port}/api/master-admin/analytics`, { headers: { Cookie: masterCookie } }),
+        fetch(`http://localhost:${port}/api/master-admin/monitoring`, { headers: { Cookie: masterCookie } }),
+        fetch(`http://localhost:${port}/api/master-admin/audit-logs`, { headers: { Cookie: masterCookie } }),
+        fetch(`http://localhost:${port}/api/master-admin/settings`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+          body: JSON.stringify({ allowNewRegistrations: false }),
+        }),
+      ]);
+      assert.equal(dashOk.status, 200);
+      assert.equal(analyticsOk.status, 200);
+      assert.equal(monOk.status, 200);
+      assert.equal(auditOk.status, 200);
+      assert.equal(settingsPatch.status, 200);
+      assert.ok((await auditOk.json()).logs.length >= 4);
+
+      const blockedSignup = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'mock_dev_token_brandnewuser99' }),
+      });
+      assert.equal(blockedSignup.status, 403);
+
+      await fetch(`http://localhost:${port}/api/master-admin/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: masterCookie, 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ allowNewRegistrations: true }),
+      });
+      // Prevent unused import lint warning on dataService
+      assert.ok(await dataService.findMasterAdmin());
+    } finally {
+      server.close();
+    }
+  });
+
+  await t.test('20. Phase 7: Student Published-Content Runtime APIs, Leakage Protection, Grading & CMS Sync', async () => {
+    const server = app.listen(0);
+    const port = server.address().port;
+
+    try {
+      // 1. Unauthenticated access rejected
+      const unauthList = await fetch(`http://localhost:${port}/api/learning/published-content/mcqs`);
+      assert.equal(unauthList.status, 401);
+
+      const unauthItem = await fetch(`http://localhost:${port}/api/learning/published-content/materials/oop_encapsulation`);
+      assert.equal(unauthItem.status, 401);
+
+      // Sign in as established Master Admin (from Test 19) or bootstrap cleanly
+      const masterUser = await dataService.findMasterAdmin();
+      const masterToken = 'mock_dev_token_masterowner';
+      if (!masterUser) {
+        await fetch(`http://localhost:${port}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: masterToken }),
+        });
+        await bootstrapMasterAdmin({ email: 'dev.masterowner@gmail.com' });
+      }
+      const adminLoginRes = await fetch(`http://localhost:${port}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: masterToken }),
+      });
+      assert.equal(adminLoginRes.status, 200);
+      const adminCookie = adminLoginRes.headers.get('set-cookie').split(';')[0];
+      const adminLoginJson = await adminLoginRes.json();
+      const csrfToken = adminLoginJson.csrfToken;
+      assert.ok(csrfToken && csrfToken.length >= 16);
+
+        // Sign in a regular student
+        const studentLoginRes = await fetch(`http://localhost:${port}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: 'mock_dev_token_phase7student' }),
+        });
+        assert.equal(studentLoginRes.status, 200);
+        const studentCookie = studentLoginRes.headers.get('set-cookie').split(';')[0];
+
+        // 2. Pagination & canonical filtering across published-content endpoints
+        const pagedMcqRes = await fetch(
+          `http://localhost:${port}/api/learning/published-content/mcqs?page=1&limit=5&subject=oop`,
+          { headers: { Cookie: studentCookie } }
+        );
+        assert.equal(pagedMcqRes.status, 200);
+        const pagedMcqJson = await pagedMcqRes.json();
+        assert.equal(pagedMcqJson.success, true);
+        assert.equal(pagedMcqJson.page, 1);
+        assert.equal(pagedMcqJson.limit, 5);
+        assert.ok(pagedMcqJson.total >= 5);
+        assert.equal(pagedMcqJson.items.length, 5);
+
+        // Zero MCQ answer or explanation leakage before submission
+        for (const item of pagedMcqJson.items) {
+          assert.equal('answer' in item, false, 'Published MCQ list must not leak answer');
+          assert.equal('explanation' in item, false, 'Published MCQ list must not leak pre-submission explanation');
+        }
+
+        // Verify coding endpoint strips hidden test cases
+        const codingListRes = await fetch(
+          `http://localhost:${port}/api/learning/published-content/coding?limit=12`,
+          { headers: { Cookie: studentCookie } }
+        );
+        assert.equal(codingListRes.status, 200);
+        const codingListJson = await codingListRes.json();
+        assert.ok(codingListJson.items.length >= 12);
+        for (const prob of codingListJson.items) {
+          assert.equal('hiddenTestCases' in prob, false, 'Hidden tests must never leak to students');
+          assert.equal('hiddenTests' in prob, false, 'Hidden tests must never leak to students');
+          assert.ok(Number(prob.hiddenTestCount) >= 1);
+        }
+
+        // 3. Create published + draft CMS items and verify immediate student sync without rebuild
+        const pubMcqId = 'mcq_phase7_live_pub';
+        const draftMcqId = 'mcq_phase7_live_draft';
+
+        const createPubMcq = await fetch(`http://localhost:${port}/api/master-admin/content/mcqs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie, 'X-CSRF-Token': csrfToken },
+          body: JSON.stringify({
+            itemId: pubMcqId,
+            subject: 'DBMS',
+            difficulty: 'medium',
+            question: 'Which normal form eliminates transitive dependency?',
+            options: ['1NF', '3NF', '2NF', 'UNF'],
+            answer: 1,
+            explanation: '3NF removes transitive functional dependencies of non-prime attributes.',
+            status: 'published',
+          }),
+        });
+        assert.equal(createPubMcq.status, 201);
+
+        const createDraftMcq = await fetch(`http://localhost:${port}/api/master-admin/content/mcqs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie, 'X-CSRF-Token': csrfToken },
+          body: JSON.stringify({
+            itemId: draftMcqId,
+            subject: 'DBMS',
+            difficulty: 'hard',
+            question: 'Hidden draft MCQ question?',
+            options: ['A', 'B'],
+            answer: 0,
+            explanation: 'Draft explanation.',
+            status: 'draft',
+          }),
+        });
+        assert.equal(createDraftMcq.status, 201);
+
+        // Student sees published CMS MCQ (without answer/explanation) and NEVER sees draft MCQ
+        const dbmsMcqsRes = await fetch(
+          `http://localhost:${port}/api/learning/published-content/mcqs?subject=dbms&limit=100`,
+          { headers: { Cookie: studentCookie } }
+        );
+        const dbmsMcqsJson = await dbmsMcqsRes.json();
+        const foundPub = dbmsMcqsJson.items.find((m) => m.itemId === pubMcqId);
+        assert.ok(foundPub, 'Published CMS MCQ should appear immediately');
+        assert.equal('answer' in foundPub, false);
+        assert.equal('explanation' in foundPub, false);
+        assert.equal(
+          dbmsMcqsJson.items.some((m) => m.itemId === draftMcqId),
+          false,
+          'Draft MCQ must not appear in student published list'
+        );
+
+        const draftSingleRes = await fetch(
+          `http://localhost:${port}/api/learning/published-content/mcqs/${draftMcqId}`,
+          { headers: { Cookie: studentCookie } }
+        );
+        assert.equal(draftSingleRes.status, 404);
+
+        // 4. Server grading in practice mode reveals explanation & correctOption strictly AFTER submission
+        const practiceAttemptRes = await fetch(`http://localhost:${port}/api/quizzes/attempts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: studentCookie },
+          body: JSON.stringify({
+            quizId: `mcq_${pubMcqId}`,
+            subject: 'DBMS',
+            mode: 'practice',
+            totalQuestions: 1,
+            answers: [{ questionId: pubMcqId, selectedOption: 1 }],
+          }),
+        });
+        assert.equal(practiceAttemptRes.status, 200);
+        const practiceJson = await practiceAttemptRes.json();
+        assert.equal(practiceJson.recordedAsPractice, true);
+        assert.equal(practiceJson.grading.isCorrect, true);
+        assert.equal(practiceJson.grading.correctOption, 1);
+        assert.match(practiceJson.grading.explanation, /transitive functional dependencies/);
+
+        // Assessment grading ignores spoofed correctAnswers & returns correctOption/explanation post-submit
+        const assessSubId = `sub_p7_${Date.now()}`;
+        const startSess = await fetch(`http://localhost:${port}/api/quizzes/sessions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: studentCookie },
+          body: JSON.stringify({
+            submissionId: assessSubId,
+            subject: 'DBMS',
+            mode: 'assessment',
+            questionIds: [pubMcqId],
+          }),
+        });
+        assert.equal(startSess.status, 201);
+
+        const submitAssess = await fetch(`http://localhost:${port}/api/quizzes/attempts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: studentCookie },
+          body: JSON.stringify({
+            submissionId: assessSubId,
+            quizId: `assess_dbms_${assessSubId}`,
+            subject: 'DBMS',
+            mode: 'assessment',
+            totalQuestions: 1,
+            correctAnswers: 1, // spoofed attempt
+            answers: [{ questionId: pubMcqId, selectedOption: 0, isCorrect: true }], // wrong option
+          }),
+        });
+        assert.equal(submitAssess.status, 201);
+        const assessJson = await submitAssess.json();
+        assert.equal(assessJson.attempt.correctAnswers, 0);
+        assert.equal(assessJson.attempt.scorePercentage, 0);
+        assert.equal(assessJson.attempt.answers[0].correctOption, 1);
+        assert.match(assessJson.attempt.answers[0].explanation, /transitive functional dependencies/);
+
+        // 5. Unpublish (draft) & soft-delete immediately hide items from student APIs and quiz bank
+        const unpubRes = await fetch(
+          `http://localhost:${port}/api/master-admin/content/mcqs/${pubMcqId}/publish`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: adminCookie, 'X-CSRF-Token': csrfToken },
+            body: JSON.stringify({ status: 'draft' }),
+          }
+        );
+        assert.equal(unpubRes.status, 200);
+
+        const hiddenAfterUnpub = await fetch(
+          `http://localhost:${port}/api/learning/published-content/mcqs/${pubMcqId}`,
+          { headers: { Cookie: studentCookie } }
+        );
+        assert.equal(hiddenAfterUnpub.status, 404);
+
+        const blockedSessRes = await fetch(`http://localhost:${port}/api/quizzes/sessions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: studentCookie },
+          body: JSON.stringify({
+            submissionId: `sub_p7_blocked_${Date.now()}`,
+            subject: 'DBMS',
+            mode: 'assessment',
+            questionIds: [pubMcqId],
+          }),
+        });
+        assert.equal(blockedSessRes.status, 400);
+
+        // Republish & confirm immediate availability again
+        const repubRes = await fetch(
+          `http://localhost:${port}/api/master-admin/content/mcqs/${pubMcqId}/publish`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: adminCookie, 'X-CSRF-Token': csrfToken },
+            body: JSON.stringify({ status: 'published' }),
+          }
+        );
+        assert.equal(repubRes.status, 200);
+
+        const visibleAfterRepub = await fetch(
+          `http://localhost:${port}/api/learning/published-content/mcqs/${pubMcqId}`,
+          { headers: { Cookie: studentCookie } }
+        );
+        assert.equal(visibleAfterRepub.status, 200);
+
+        // Verify Flashcard & StudyMaterial single-item + soft-delete synchronization
+        const matId = 'dbms_phase7_runtime_guide';
+        const createMat = await fetch(`http://localhost:${port}/api/master-admin/content/materials`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie, 'X-CSRF-Token': csrfToken },
+          body: JSON.stringify({
+            itemId: matId,
+            title: 'Phase 7 Runtime Study Guide',
+            subject: 'DBMS',
+            subjectId: 'dbms',
+            markdownBody: '# Runtime Guide\nLoaded straight from CMS.',
+            status: 'published',
+          }),
+        });
+        assert.equal(createMat.status, 201);
+
+        const matFetch = await fetch(
+          `http://localhost:${port}/api/learning/published-content/materials/${matId}`,
+          { headers: { Cookie: studentCookie } }
+        );
+        assert.equal(matFetch.status, 200);
+        const matJson = await matFetch.json();
+        assert.equal(matJson.item.title, 'Phase 7 Runtime Study Guide');
+
+        const softDelMat = await fetch(
+          `http://localhost:${port}/api/master-admin/content/materials/${matId}`,
+          {
+            method: 'DELETE',
+            headers: { Cookie: adminCookie, 'X-CSRF-Token': csrfToken },
+          }
+        );
+        assert.equal(softDelMat.status, 200);
+
+        const matGone = await fetch(
+          `http://localhost:${port}/api/learning/published-content/materials/${matId}`,
+          { headers: { Cookie: studentCookie } }
+        );
+        assert.equal(matGone.status, 404);
     } finally {
       server.close();
     }

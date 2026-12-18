@@ -113,11 +113,11 @@ export default function LoginPage() {
       <div
         style={{
           width: '100%',
-          maxWidth: '460px',
-          background: 'var(--bg-secondary)',
-          border: '1px solid var(--border-glow)',
+          maxWidth: '480px',
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border-light)',
           borderRadius: 'var(--radius-xl)',
-          padding: '2.5rem 2rem',
+          padding: '2.75rem 2.25rem',
           boxShadow: 'var(--shadow-xl)',
           textAlign: 'center',
         }}
@@ -136,48 +136,34 @@ export default function LoginPage() {
         >
           <div
             style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-secondary) 100%)',
+              width: '40px',
+              height: '40px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--surface-navy)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#fff',
+              color: 'var(--ot-cream)',
             }}
           >
-            <Zap size={22} fill="currentColor" />
+            <Zap size={20} fill="currentColor" />
           </div>
-          <span style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '-0.02em' }}>
-            INTERVIEW<span style={{ color: 'var(--accent-secondary)' }}>HUB</span>
+          <span style={{ fontFamily: 'var(--font-heading)', fontSize: '1.25rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
+            INTERVIEW<span style={{ color: 'var(--ot-terracotta)' }}>HUB</span>
           </span>
         </Link>
 
-        <h1 style={{ fontSize: '1.6rem', fontWeight: 800, marginBottom: '0.5rem' }}>
-          Sign In to Your Account
+        <h1 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '0.5rem' }}>
+          Sign In to Your Workspace
         </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '2rem', lineHeight: 1.5 }}>
-          Access your personal learning telemetry, saved questions, flashcards, and 22 technical curriculum tracks.
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginBottom: '2rem', lineHeight: 1.55 }}>
+          Access your readiness telemetry, saved questions, spaced-repetition flashcards, and 22 technical curriculum tracks.
         </p>
 
         {/* Error banner */}
         {(authError || internalError) && (
-          <div
-            style={{
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'rgba(239, 68, 68, 0.12)',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: 'var(--accent-danger)',
-              fontSize: '0.85rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              marginBottom: '1.5rem',
-              textAlign: 'left',
-            }}
-          >
-            <AlertCircle size={16} style={{ flexShrink: 0 }} />
+          <div className="status-banner status-banner--danger" style={{ marginBottom: '1.5rem', textAlign: 'left' }}>
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
             <span>{authError || internalError}</span>
           </div>
         )}
@@ -190,22 +176,10 @@ export default function LoginPage() {
               <span style={{ fontSize: '0.95rem', fontWeight: 600 }}>Verifying credentials...</span>
             </div>
           ) : !isConfigured ? (
-            <div
-              style={{
-                width: '100%',
-                padding: '0.85rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'rgba(234, 179, 8, 0.08)',
-                border: '1px solid rgba(234, 179, 8, 0.25)',
-                color: '#eab308',
-                fontSize: '0.825rem',
-                textAlign: 'left',
-                lineHeight: 1.5,
-              }}
-            >
-              <div style={{ fontWeight: 700, marginBottom: '0.2rem' }}>⚠️ Google OAuth Not Configured</div>
+            <div className="status-banner status-banner--warning" style={{ width: '100%', textAlign: 'left', flexDirection: 'column', gap: '0.25rem' }}>
+              <div style={{ fontWeight: 700 }}>Google OAuth Not Configured</div>
               <div style={{ color: 'var(--text-secondary)' }}>
-                Set <code style={{ color: '#eab308' }}>VITE_GOOGLE_CLIENT_ID</code> in client configuration.
+                Set <code>VITE_GOOGLE_CLIENT_ID</code> in client configuration.
               </div>
             </div>
           ) : (
@@ -223,33 +197,21 @@ export default function LoginPage() {
               }}
             >
               <button
+                type="button"
                 onClick={handleDevTestLogin}
                 disabled={isSigningIn}
-                style={{
-                  width: '100%',
-                  padding: '0.65rem 1rem',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.85rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.45rem',
-                }}
+                className="btn-secondary"
+                style={{ width: '100%' }}
               >
-                <Sparkles size={15} color="var(--accent-secondary)" />
+                <Sparkles size={15} color="var(--accent-primary)" />
                 <span>Simulate Verified Google Sign-In</span>
               </button>
             </div>
           )}
         </div>
 
-        <div style={{ marginTop: '2rem', fontSize: '0.825rem', color: 'var(--text-muted)' }}>
-          <Link to="/" style={{ color: 'var(--accent-secondary)', textDecoration: 'none', fontWeight: 600 }}>
+        <div style={{ marginTop: '2rem', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+          <Link to="/" style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontWeight: 600 }}>
             ← Back to Public Homepage
           </Link>
         </div>

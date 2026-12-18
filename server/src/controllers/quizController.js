@@ -1,6 +1,27 @@
 import { dataService } from '../services/dataService.js';
-import { gradeQuizAnswers, validateQuestionIdSet } from '../services/mcqBankService.js';
+import {
+  gradeQuizAnswers,
+  validateQuestionIdSet,
+  getMcqPostSubmissionDetails,
+} from '../services/mcqBankService.js';
+import { ensurePublishedContentLoaded } from '../services/contentManagementService.js';
 import { computeActiveStreak } from '../services/streakService.js';
+
+function enrichAttemptAnswersPostSubmission(answers = []) {
+  return (Array.isArray(answers) ? answers : []).map((a) => {
+    const plain = typeof a?.toObject === 'function' ? a.toObject() : { ...a };
+    if (plain.correctOption !== undefined && plain.explanation) {
+      return plain;
+    }
+    const details = getMcqPostSubmissionDetails(plain.questionId);
+    if (!details) return plain;
+    return {
+      ...plain,
+      correctOption: plain.correctOption ?? details.correctOption,
+      explanation: plain.explanation || details.explanation,
+    };
+  });
+}
 
 function serializeAttemptSummary(attempt) {
   return {
@@ -21,7 +42,7 @@ function serializeAttemptSummary(attempt) {
     durationSeconds: attempt.durationSeconds || 0,
     startedAt: attempt.startedAt,
     completedAt: attempt.completedAt,
-    answers: attempt.answers || [],
+    answers: enrichAttemptAnswersPostSubmission(attempt.answers || []),
   };
 }
 
@@ -31,6 +52,7 @@ function serializeAttemptSummary(attempt) {
  */
 export async function startAssessmentSession(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const {
       submissionId,
       subject = 'General',
@@ -109,6 +131,7 @@ export async function startAssessmentSession(req, res, next) {
  */
 export async function saveQuizAttempt(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const {
       submissionId = null,
       quizId,
@@ -179,6 +202,10 @@ export async function saveQuizAttempt(req, res, next) {
         message: 'Practice question recorded without creating an assessment history entry.',
         attempt: null,
         grading: {
+          questionId: singleQuestionId,
+          isCorrect: Boolean(gradedAnswers[0]?.isCorrect),
+          correctOption: gradedAnswers[0]?.correctOption ?? null,
+          explanation: gradedAnswers[0]?.explanation || '',
           correctAnswers: verifiedCorrect,
           totalQuestions: 1,
           gradingStatus,
@@ -396,6 +423,7 @@ export async function getQuizHistory(req, res, next) {
  */
 export async function getQuizAttemptById(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const { attemptId } = req.params;
     const attempt = await dataService.getQuizAttemptById(req.user._id, attemptId);
 

@@ -193,7 +193,7 @@ export default function SQLPracticeCard({
               gap: '0.35rem',
               padding: '0.5rem 1rem',
               borderRadius: 'var(--radius-md)',
-              background: showExpected ? 'var(--bg-tertiary)' : 'var(--accent-primary)',
+              background: showExpected ? 'var(--bg-tertiary)' : 'var(--btn-primary-bg)',
               color: showExpected ? 'var(--text-primary)' : '#ffffff',
               fontSize: '0.825rem',
               fontWeight: 600
@@ -213,7 +213,7 @@ export default function SQLPracticeCard({
             <div style={{
               padding: '0.85rem 1rem',
               borderRadius: 'var(--radius-md)',
-              background: 'rgba(99, 102, 241, 0.08)',
+              background: 'var(--status-info-bg)',
               borderLeft: '3px solid var(--accent-primary)',
               fontSize: '0.85rem',
               color: 'var(--text-secondary)'

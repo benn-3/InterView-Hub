@@ -1,22 +1,44 @@
 // Centralized API client for Interview Hub backend
 
+const isLocalDev =
+  Boolean(import.meta.env?.DEV) &&
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+const configuredApiBase = String(import.meta.env?.VITE_API_BASE_URL || '').trim();
+const configuredBackendUrl = String(import.meta.env?.VITE_BACKEND_URL || '').trim();
+
 const API_BASE = (
-  import.meta.env?.VITE_API_BASE_URL ||
-  (typeof window !== 'undefined' && window.location.hostname === 'localhost' ? '/api' : 'https://interview-hub-1-1dah.onrender.com/api')
+  isLocalDev
+    ? configuredApiBase === '/api' || configuredBackendUrl.startsWith('http://localhost')
+      ? '/api'
+      : configuredApiBase.startsWith('http://localhost')
+        ? configuredApiBase
+        : 'http://localhost:5001/api'
+    : configuredApiBase || 'https://interview-hub-1-1dah.onrender.com/api'
 ).replace(/\/+$/, '');
 
+let currentCsrfToken = null;
+
+export function setApiCsrfToken(token) {
+  currentCsrfToken = token || null;
+}
+
 /**
- * Universal fetch wrapper enforcing JSON headers and credentials
+ * Universal fetch wrapper enforcing JSON headers, credentials, and session CSRF token on mutations
  */
 async function request(endpoint, options = {}) {
   const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE}${normalizedEndpoint}`;
+  const method = String(options.method || 'GET').toUpperCase();
+  const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
 
   const config = {
     ...options,
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...(isMutation && currentCsrfToken ? { 'X-CSRF-Token': currentCsrfToken } : {}),
       ...options.headers,
     },
     credentials: 'include', // Mandated for HTTP-only cookie sessions
@@ -26,14 +48,23 @@ async function request(endpoint, options = {}) {
     const res = await fetch(url, config);
     const data = await res.json().catch(() => ({}));
 
+    if (typeof data?.csrfToken === 'string' && data.csrfToken) {
+      currentCsrfToken = data.csrfToken;
+    }
+
     if (!res.ok) {
       if (res.status === 401 && !normalizedEndpoint.includes('/auth/me')) {
+        currentCsrfToken = null;
         window.dispatchEvent(new CustomEvent('interview_session_expired'));
       }
       const error = new Error(data.error || `HTTP error ${res.status}`);
       error.status = res.status;
       error.details = data;
       throw error;
+    }
+
+    if (normalizedEndpoint === '/auth/logout') {
+      currentCsrfToken = null;
     }
 
     return data;
@@ -296,6 +327,29 @@ export const learningApi = {
     }),
 };
 
+// Runtime Published Curriculum Content API (replaces compiled static banks on student views)
+export const publishedContentApi = {
+  list: (
+    entityType,
+    { subject = 'all', difficulty = 'all', search = '', page = 1, limit = 500 } = {}
+  ) => {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+    });
+    if (subject && subject !== 'all') params.append('subject', subject);
+    if (difficulty && difficulty !== 'all') params.append('difficulty', difficulty);
+    if (search && String(search).trim()) params.append('search', String(search).trim());
+    return request(
+      `/learning/published-content/${encodeURIComponent(entityType)}?${params.toString()}`
+    );
+  },
+  getById: (entityType, itemId) =>
+    request(
+      `/learning/published-content/${encodeURIComponent(entityType)}/${encodeURIComponent(itemId)}`
+    ),
+};
+
 // Phase 6: AI Mock Interviews & Adaptive Interview Simulation API
 export const interviewApi = {
   startSession: (config = {}) =>
@@ -402,4 +456,111 @@ export const codingApi = {
       }),
     }),
   getAnalytics: () => request('/coding/analytics'),
+};
+
+// Master Admin Control Center API (strictly protected by requireMasterAdmin + requireAdminCsrf)
+export const masterAdminApi = {
+  getDashboard: () => request('/master-admin/dashboard'),
+  listUsers: ({ search = '', role = 'all', status = 'all', page = 1, limit = 20 } = {}) => {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+    });
+    if (search) params.append('search', search);
+    if (role && role !== 'all') params.append('role', role);
+    if (status && status !== 'all') params.append('status', status);
+    return request(`/master-admin/users?${params.toString()}`);
+  },
+  getUserDetail: (userId) => request(`/master-admin/users/${encodeURIComponent(userId)}`),
+  updateUserStatus: (userId, isActive) =>
+    request(`/master-admin/users/${encodeURIComponent(userId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
+    }),
+  revokeUserSessions: (userId) =>
+    request(`/master-admin/users/${encodeURIComponent(userId)}/revoke-sessions`, {
+      method: 'POST',
+    }),
+  listAdmins: () => request('/master-admin/admins'),
+  promoteAdmin: ({ userId, permissions = [] }) =>
+    request('/master-admin/admins/promote', {
+      method: 'POST',
+      body: JSON.stringify({ userId, permissions }),
+    }),
+  updateAdminPermissions: (userId, permissions = []) =>
+    request(`/master-admin/admins/${encodeURIComponent(userId)}/permissions`, {
+      method: 'PATCH',
+      body: JSON.stringify({ permissions }),
+    }),
+  revokeAdmin: (userId) =>
+    request(`/master-admin/admins/${encodeURIComponent(userId)}/revoke`, {
+      method: 'POST',
+    }),
+  getRoles: () => request('/master-admin/roles'),
+
+  // Content CMS & Migration
+  getContentSummary: () => request('/master-admin/content/summary'),
+  migrateContent: () =>
+    request('/master-admin/content/migrate', {
+      method: 'POST',
+    }),
+  listContent: (
+    entityType,
+    { search = '', subject = 'all', status = 'all', includeDeleted = false, page = 1, limit = 20 } = {}
+  ) => {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+      includeDeleted: String(Boolean(includeDeleted)),
+    });
+    if (search) params.append('search', search);
+    if (subject && subject !== 'all') params.append('subject', subject);
+    if (status && status !== 'all') params.append('status', status);
+    return request(`/master-admin/content/${encodeURIComponent(entityType)}?${params.toString()}`);
+  },
+  createContentItem: (entityType, payload) =>
+    request(`/master-admin/content/${encodeURIComponent(entityType)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateContentItem: (entityType, itemId, payload) =>
+    request(`/master-admin/content/${encodeURIComponent(entityType)}/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  toggleContentPublish: (entityType, itemId, status) =>
+    request(
+      `/master-admin/content/${encodeURIComponent(entityType)}/${encodeURIComponent(itemId)}/publish`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }
+    ),
+  softDeleteContentItem: (entityType, itemId) =>
+    request(`/master-admin/content/${encodeURIComponent(entityType)}/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    }),
+  restoreContentItem: (entityType, itemId) =>
+    request(
+      `/master-admin/content/${encodeURIComponent(entityType)}/${encodeURIComponent(itemId)}/restore`,
+      {
+        method: 'POST',
+      }
+    ),
+  getContentVersions: (entityType, itemId) =>
+    request(`/master-admin/content/${encodeURIComponent(entityType)}/${encodeURIComponent(itemId)}/versions`),
+  getAnalytics: () => request('/master-admin/analytics'),
+  getMonitoring: () => request('/master-admin/monitoring'),
+  getAuditLogs: ({ action = 'all', targetType = 'all', page = 1, limit = 25 } = {}) => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (action && action !== 'all') params.append('action', action);
+    if (targetType && targetType !== 'all') params.append('targetType', targetType);
+    return request(`/master-admin/audit-logs?${params.toString()}`);
+  },
+  getSettings: () => request('/master-admin/settings'),
+  updateSettings: (payload) =>
+    request('/master-admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 };

@@ -13,7 +13,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { codingApi } from '../../services/api';
-import { codingProblemsData } from '../../data/codingProblems';
+import { usePublishedContent } from '../../hooks/usePublishedContent';
 import { CAREER_ROLES } from '../../../../shared/data/curriculumCatalog.js';
 import {
   getActiveCodingInterview,
@@ -25,6 +25,7 @@ import CodeEditorPane from './CodeEditorPane';
 import DifficultyBadge from '../common/DifficultyBadge';
 
 export default function CodingInterviewRunner({ onSolvedRefresh }) {
+  const { items: codingProblemsData } = usePublishedContent('coding', { limit: 100 });
   const [config, setConfig] = useState({
     targetRoleId: 'swe',
     difficulty: 'all',

@@ -89,10 +89,12 @@ const quizAttemptSchema = new mongoose.Schema(
       {
         questionId: { type: String, required: true },
         selectedOption: { type: Number, required: true },
+        correctOption: { type: Number, default: undefined },
         isCorrect: { type: Boolean, required: true },
         isUnanswered: { type: Boolean, default: false },
         subject: { type: String, default: '' },
         difficulty: { type: String, default: '' },
+        explanation: { type: String, default: '' },
         verified: { type: Boolean, default: true },
       },
     ],

@@ -100,88 +100,69 @@ export default function RevisionMode() {
   }, []);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+    <div className="page-stack">
       {/* Top Banner */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: '2.25rem',
-          background: 'linear-gradient(135deg, rgba(236, 72, 153, 0.12) 0%, rgba(99, 102, 241, 0.1) 100%)',
-          border: '1px solid rgba(236, 72, 153, 0.3)'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.5rem' }}>
-          <Zap size={28} color="var(--accent-important)" fill="currentColor" />
-          <h1 style={{ fontSize: '2.25rem', fontWeight: 800 }}>LAST-MINUTE REVISION</h1>
+      <div className="ot-hero-band" style={{ display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
+        <div>
+          <span className="ot-eyebrow" style={{ color: 'var(--ot-olive)' }}>Final 24 Hours · High Yield</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginTop: '0.35rem' }}>
+            <Zap size={24} color="var(--ot-terracotta)" fill="currentColor" />
+            <h1 className="page-title" style={{ color: 'var(--ot-cream)', margin: 0 }}>Last-Minute Revision</h1>
+          </div>
+          <p style={{ color: '#D0D7EA', fontSize: '0.96rem', maxWidth: '720px', margin: '0.45rem 0 0', lineHeight: 1.6 }}>
+            High-yield summary extracted from Markdown metadata (<code>importance: high</code>), curated for rapid pre-interview recall and spaced repetition.
+          </p>
         </div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', maxWidth: '720px' }}>
-          High-yield summary extracted from Markdown metadata (<code>importance: high</code>), curated for the final 24 hours before your technical interview.
-        </p>
+      </div>
 
-        {/* Tab switcher */}
-        <div style={{
-          display: 'flex',
-          gap: '0.5rem',
-          flexWrap: 'wrap',
-          marginTop: '1.75rem',
-          borderTop: '1px solid var(--border-color)',
-          paddingTop: '1rem'
-        }}>
-          {[
-            { id: 'spaced', label: `SPACED REPETITION (${revisionStats.dueNowTotal + revisionStats.frequentlyForgottenCount})` },
-            { id: 'must-know', label: 'MUST KNOW TOPICS' },
-            { id: 'differences', label: 'IMPORTANT DIFFERENCES' },
-            { id: 'questions', label: 'COMMON QUESTIONS' },
-            { id: 'code', label: 'IMPORTANT CODE' },
-            { id: 'sql', label: 'IMPORTANT SQL QUERIES' }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                padding: '0.5rem 1rem',
-                borderRadius: 'var(--radius-md)',
-                background: activeTab === tab.id ? 'var(--accent-important)' : 'var(--bg-card)',
-                color: activeTab === tab.id ? '#ffffff' : 'var(--text-secondary)',
-                fontWeight: 700,
-                fontSize: '0.825rem',
-                border: '1px solid var(--border-color)',
-                transition: 'all var(--transition-fast)'
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      {/* Tab switcher */}
+      <div className="tab-strip" style={{ width: 'fit-content', maxWidth: '100%', overflowX: 'auto' }}>
+        {[
+          { id: 'spaced', label: `Spaced Repetition (${revisionStats.dueNowTotal + revisionStats.frequentlyForgottenCount})` },
+          { id: 'must-know', label: 'Must Know Topics' },
+          { id: 'differences', label: 'Important Differences' },
+          { id: 'questions', label: 'Common Questions' },
+          { id: 'code', label: 'Important Code' },
+          { id: 'sql', label: 'Important SQL Queries' }
+        ].map(tab => (
+          <button
+            type="button"
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* TAB 0: SPACED REPETITION & WEAK AREAS */}
       {activeTab === 'spaced' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           {/* Summary Strip & Launch CTA */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '1rem' }}>
+          <div className="safe-grid-sm">
             {[
               { label: 'Due Today', value: revisionStats.dueToday, color: 'var(--accent-warning)', icon: Clock },
-              { label: 'Overdue', value: revisionStats.overdue, color: 'var(--accent-danger)', icon: AlertTriangle },
+              { label: 'Overdue', value: revisionStats.overdue, color: 'var(--ot-terracotta)', icon: AlertTriangle },
               { label: 'Upcoming (7d)', value: revisionStats.upcomingNext7Days, color: 'var(--accent-primary)', icon: Calendar },
-              { label: 'Frequently Forgotten', value: revisionStats.frequentlyForgottenCount, color: '#ec4899', icon: Flame },
-              { label: 'Weak Topics', value: revisionStats.weakTopics.length, color: 'var(--accent-important)', icon: BookOpen }
+              { label: 'Frequently Forgotten', value: revisionStats.frequentlyForgottenCount, color: 'var(--ot-terracotta)', icon: Flame },
+              { label: 'Weak Topics', value: revisionStats.weakTopics.length, color: 'var(--ot-olive-deep)', icon: BookOpen }
             ].map((stat) => {
               const Icon = stat.icon;
               return (
-                <div key={stat.label} className="glass-panel" style={{ padding: '1rem 1.15rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                    <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{stat.label}</span>
+                <div key={stat.label} className="surface-card surface-card-padded">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{stat.label}</span>
                     <Icon size={15} color={stat.color} />
                   </div>
-                  <div style={{ fontSize: '1.45rem', fontWeight: 900, color: stat.color }}>{stat.value}</div>
+                  <div style={{ fontSize: '1.65rem', fontWeight: 800, color: stat.color, fontFamily: 'var(--font-heading)', fontVariantNumeric: 'tabular-nums' }}>{stat.value}</div>
                 </div>
               );
             })}
           </div>
 
           {/* Filter & Action Toolbar */}
-          <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div className="surface-card" style={{ padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
             <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <select
                 value={srsSubject}
@@ -189,14 +170,8 @@ export default function RevisionMode() {
                   setSrsSubject(e.target.value);
                   setSrsTopic('all');
                 }}
-                style={{
-                  padding: '0.45rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem'
-                }}
+                className="form-input"
+                style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.85rem' }}
               >
                 <option value="all">All Subjects (22)</option>
                 {srsSubjects.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -205,15 +180,8 @@ export default function RevisionMode() {
               <select
                 value={srsTopic}
                 onChange={(e) => setSrsTopic(e.target.value)}
-                style={{
-                  padding: '0.45rem 0.75rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem',
-                  maxWidth: '240px'
-                }}
+                className="form-input"
+                style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.85rem', maxWidth: '240px' }}
               >
                 <option value="all">All Topics ({availableTopics.length})</option>
                 {availableTopics.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
@@ -222,18 +190,7 @@ export default function RevisionMode() {
 
             <Link
               to={`/flashcards?mode=review${srsSubject !== 'all' ? `&subject=${encodeURIComponent(srsSubject)}` : ''}${srsTopic !== 'all' ? `&topic=${encodeURIComponent(srsTopic)}` : ''}`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.45rem',
-                padding: '0.6rem 1.15rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--accent-primary)',
-                color: '#ffffff',
-                fontWeight: 800,
-                fontSize: '0.85rem',
-                textDecoration: 'none'
-              }}
+              className="btn-primary btn-sm"
             >
               <Play size={15} fill="currentColor" />
               <span>Start Spaced Review Session</span>
@@ -242,11 +199,11 @@ export default function RevisionMode() {
 
           {/* Weak Topics from SM-2 Ease & Lapses */}
           {revisionStats.weakTopics.length > 0 && (
-            <div className="glass-panel" style={{ padding: '1.35rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: '0.85rem' }}>
+            <div className="surface-card surface-card-padded">
+              <h2 className="card-title" style={{ marginBottom: '0.9rem' }}>
                 Weak Topics Needing Conceptual Reinforcement
               </h2>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: '0.9rem' }}>
+              <div className="safe-grid-sm">
                 {revisionStats.weakTopics.map((wt) => {
                   const topic = getTopicById(wt.relatedTopicId);
                   if (!topic) return null;
@@ -276,17 +233,17 @@ export default function RevisionMode() {
           {[
             { title: 'Overdue Cards', items: overdueCards, empty: 'No overdue cards for the selected filter.', accent: 'var(--accent-danger)' },
             { title: 'Due Today', items: dueTodayCards, empty: 'No cards scheduled specifically for today.', accent: 'var(--accent-warning)' },
-            { title: 'Frequently Forgotten Cards', items: forgottenCards, empty: 'No frequently forgotten cards yet.', accent: '#ec4899' },
+            { title: 'Frequently Forgotten Cards', items: forgottenCards, empty: 'No frequently forgotten cards yet.', accent: 'var(--ot-terracotta)' },
             { title: 'Upcoming Scheduled Reviews', items: upcomingCards.slice(0, 12), empty: 'No upcoming scheduled reviews yet — rate flashcards in a review session to schedule them.', accent: 'var(--accent-primary)' }
           ].map((section) => (
-            <div key={section.title} className="glass-panel" style={{ padding: '1.35rem' }}>
+            <div key={section.title} className="surface-card surface-card-padded">
               <h3 style={{ fontSize: '1.05rem', fontWeight: 800, marginBottom: '0.85rem', color: section.accent }}>
                 {section.title} ({section.items.length})
               </h3>
               {section.items.length === 0 ? (
                 <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>{section.empty}</p>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '0.85rem' }}>
+                <div className="safe-grid-sm">
                   {section.items.map((c) => {
                     const st = srsMap[c.id];
                     const topic = c.relatedTopicId ? getTopicById(c.relatedTopicId) : null;
@@ -330,21 +287,16 @@ export default function RevisionMode() {
             <span>High-Yield Study Topics ({highPriorityTopics.length})</span>
           </h2>
 
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-            gap: '1.25rem'
-          }}>
+          <div className="safe-grid">
             {highPriorityTopics.map(topic => (
               <div
                 key={topic.id}
-                className="glass-panel"
+                className="surface-card surface-card-padded"
                 style={{
-                  padding: '1.5rem',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  borderTop: '3px solid var(--accent-important)'
+                  borderTop: '3px solid var(--ot-terracotta)'
                 }}
               >
                 <div>

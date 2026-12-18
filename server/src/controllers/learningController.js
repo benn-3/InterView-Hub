@@ -1,4 +1,8 @@
 import { dataService } from '../services/dataService.js';
+import {
+  listStudentPublishedContent,
+  getStudentPublishedContentItem,
+} from '../services/contentManagementService.js';
 import { getCalendarDate } from '../services/streakService.js';
 import { computeAuthoritativeLearningState } from '../services/learningDataAggregator.js';
 import {
@@ -325,7 +329,9 @@ export async function createDiagnosticAssessment(req, res, next) {
       (Array.isArray(subjects) ? subjects : []).map(normalizeSubjectSlug).filter(Boolean)
     );
 
-    const pool = canonicalMcqsData.filter((q) => {
+    const { items: publishedPool } = await listStudentPublishedContent('mcqs', { limit: 500 });
+    const sourcePool = publishedPool.length > 0 ? publishedPool : canonicalMcqsData;
+    const pool = sourcePool.filter((q) => {
       if (requestedSlugs.size > 0 && !requestedSlugs.has(normalizeSubjectSlug(q.subject))) {
         return false;
       }
@@ -385,6 +391,53 @@ export async function createDiagnosticAssessment(req, res, next) {
         totalQuestions: questionIds.length,
         startedAt: session.startedAt,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPublishedLearningContent(req, res, next) {
+  try {
+    const { entityType } = req.params;
+    const {
+      subject = 'all',
+      difficulty = 'all',
+      search = '',
+      page = 1,
+      limit = 500,
+    } = req.query || {};
+    const result = await listStudentPublishedContent(entityType, {
+      subject,
+      difficulty,
+      search,
+      page,
+      limit,
+    });
+    return res.status(200).json({
+      success: true,
+      entityType,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPublishedLearningContentItem(req, res, next) {
+  try {
+    const { entityType, itemId } = req.params;
+    const item = await getStudentPublishedContentItem(entityType, itemId);
+    if (!item) {
+      return res.status(404).json({
+        success: false,
+        error: `Published ${entityType} item not found: ${itemId}`,
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      entityType,
+      item,
     });
   } catch (error) {
     next(error);

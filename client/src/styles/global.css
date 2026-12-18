@@ -22,6 +22,7 @@ body {
   background-color: var(--bg-primary);
   color: var(--text-primary);
   overflow-x: hidden;
+  font-size: var(--text-body);
 }
 
 #root {
@@ -34,8 +35,8 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
   color: var(--text-primary);
   font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
+  line-height: 1.15;
+  letter-spacing: -0.028em;
 }
 
 p {
@@ -44,13 +45,18 @@ p {
 }
 
 a {
-  color: var(--accent-primary);
+  color: var(--accent-link);
   text-decoration: none;
   transition: color var(--transition-fast);
 }
 
 a:hover {
-  color: var(--accent-primary-hover);
+  color: var(--accent-link-hover);
+}
+
+::selection {
+  background: var(--ot-royal);
+  color: #ffffff;
 }
 
 button {
@@ -81,7 +87,7 @@ code, kbd, samp, pre {
   font-family: var(--font-mono);
 }
 
-/* Custom Scrollbar */
+/* Editorial Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -92,7 +98,7 @@ code, kbd, samp, pre {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--bg-tertiary);
+  background: var(--border-light);
   border-radius: var(--radius-full);
   border: 2px solid var(--bg-primary);
 }
@@ -101,17 +107,17 @@ code, kbd, samp, pre {
   background: var(--text-muted);
 }
 
-/* Common UI Helper Classes */
+/* Badges & Pill Tags */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.2rem 0.6rem;
+  padding: 0.24rem 0.7rem;
   border-radius: var(--radius-full);
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.73rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .badge-easy {
@@ -133,9 +139,9 @@ code, kbd, samp, pre {
 }
 
 .badge-high {
-  background: var(--accent-important-light);
-  color: var(--accent-important);
-  border: 1px solid rgba(236, 72, 153, 0.28);
+  background: var(--status-danger-bg);
+  color: var(--status-danger-text);
+  border: 1px solid var(--status-danger-border);
 }
 
 .badge-primary {
@@ -144,7 +150,7 @@ code, kbd, samp, pre {
   border: 1px solid var(--status-info-border);
 }
 
-/* Subtle Notion-style elevation panel (retains .glass-panel class compatibility) */
+/* Architectural Container (preserves .glass-panel selector across legacy pages) */
 .glass-panel {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -157,19 +163,19 @@ code, kbd, samp, pre {
   border-color: var(--border-light);
 }
 
-/* Animations */
+/* Subtle Animation Primitives */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes pulseSubtle {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.6; }
+  50% { opacity: 0.55; }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.2s ease forwards;
+  animation: fadeIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

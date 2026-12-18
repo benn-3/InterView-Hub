@@ -30,6 +30,33 @@ export async function requireAuth(req, res, next) {
       });
     }
 
+    if (user.isActive === false) {
+      const cookieName = getSessionCookieName();
+      const cookieOptions = getSessionCookieOptions();
+      req.session.destroy(() => {});
+      res.clearCookie(cookieName, cookieOptions);
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been deactivated. Contact the Master Admin.',
+        authenticated: false,
+      });
+    }
+
+    if (
+      typeof req.session.sessionVersion === 'number' &&
+      req.session.sessionVersion !== Number(user.sessionVersion || 0)
+    ) {
+      const cookieName = getSessionCookieName();
+      const cookieOptions = getSessionCookieOptions();
+      req.session.destroy(() => {});
+      res.clearCookie(cookieName, cookieOptions);
+      return res.status(401).json({
+        success: false,
+        error: 'Session invalidated due to account status or permission changes. Please sign in again.',
+        authenticated: false,
+      });
+    }
+
     req.user = user;
     next();
   } catch (error) {

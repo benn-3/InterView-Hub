@@ -9,7 +9,7 @@ import {
   LayoutDashboard,
   RotateCcw
 } from 'lucide-react';
-import { codingProblemsData } from '../data/codingProblems';
+import { usePublishedContent } from '../hooks/usePublishedContent';
 import { codingApi } from '../services/api';
 import { getCodingProgress, setCodingStatus } from '../utils/storage';
 import { useProgress } from '../hooks/useProgress';
@@ -22,8 +22,21 @@ import '../styles/coding.css';
 
 export default function CodingPractice() {
   const [searchParams] = useSearchParams();
+  const {
+    items: codingProblemsData,
+    loading: loadingProblems,
+    error: problemsError,
+    reload: reloadProblems,
+  } = usePublishedContent('coding', { limit: 200 });
+
   const [workspaceMode, setWorkspaceMode] = useState('dashboard'); // dashboard | ide | interview | list
-  const [activeProblemId, setActiveProblemId] = useState(codingProblemsData[0]?.id || 'code_1');
+  const [activeProblemId, setActiveProblemId] = useState('code_1');
+
+  useEffect(() => {
+    if (codingProblemsData.length > 0 && !codingProblemsData.some((p) => p.id === activeProblemId)) {
+      setActiveProblemId(codingProblemsData[0].id);
+    }
+  }, [codingProblemsData, activeProblemId]);
 
   const [selectedDifficulty, setSelectedDifficulty] = useState('all');
   const [selectedSubject, setSelectedSubject] = useState('all');
@@ -63,7 +76,7 @@ export default function CodingPractice() {
   useEffect(() => {
     const modeParam = searchParams.get('mode');
     const problemParam = searchParams.get('problem');
-    if (problemParam && codingProblemsData.some((p) => p.id === problemParam)) {
+    if (problemParam && (codingProblemsData.length === 0 || codingProblemsData.some((p) => p.id === problemParam))) {
       setActiveProblemId(problemParam);
     }
     if (modeParam === 'ide' || modeParam === 'interview' || modeParam === 'list' || modeParam === 'dashboard') {
@@ -71,11 +84,11 @@ export default function CodingPractice() {
     } else if (problemParam) {
       setWorkspaceMode('ide');
     }
-  }, [searchParams]);
+  }, [searchParams, codingProblemsData]);
 
   const subjects = useMemo(() => {
     return Array.from(new Set(codingProblemsData.map((p) => p.subject).filter(Boolean))).sort();
-  }, []);
+  }, [codingProblemsData]);
 
   const filteredCardProblems = useMemo(() => {
     return codingProblemsData.filter((p) => {
@@ -86,7 +99,7 @@ export default function CodingPractice() {
       if (selectedStatus === 'remaining' && codingProgress.solved.includes(p.id)) return false;
       return true;
     });
-  }, [selectedDifficulty, selectedSubject, selectedStatus, codingProgress.solved, codingProgress.forReview]);
+  }, [codingProblemsData, selectedDifficulty, selectedSubject, selectedStatus, codingProgress.solved, codingProgress.forReview]);
 
   const handleStatusChange = (problemId, status) => {
     setCodingStatus(problemId, status);
@@ -191,18 +204,35 @@ export default function CodingPractice() {
         </button>
       </div>
 
-      {workspaceMode === 'dashboard' && (
-        <CodingDashboardPanel
-          problems={codingProblemsData}
-          solvedIds={codingProgress.solved}
-          forReviewIds={codingProgress.forReview}
-          analytics={analytics}
-          loadingAnalytics={loadingAnalytics}
-          analyticsError={analyticsError}
-          onOpenProblem={handleOpenProblemInWorkspace}
-          onStartInterview={() => setWorkspaceMode('interview')}
+      {loadingProblems && codingProblemsData.length === 0 ? (
+        <div className="surface-card" aria-busy="true" aria-label="Loading coding problems">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <div className="route-loader-bar" style={{ width: '40%', height: '22px' }} />
+            <div className="route-loader-card" style={{ height: '200px' }} />
+          </div>
+        </div>
+      ) : problemsError && codingProblemsData.length === 0 ? (
+        <EmptyState
+          type="content"
+          title="Unable to load published coding problems"
+          description={problemsError}
+          actionText="Retry"
+          onAction={reloadProblems}
         />
-      )}
+      ) : (
+        <>
+          {workspaceMode === 'dashboard' && (
+            <CodingDashboardPanel
+              problems={codingProblemsData}
+              solvedIds={codingProgress.solved}
+              forReviewIds={codingProgress.forReview}
+              analytics={analytics}
+              loadingAnalytics={loadingAnalytics}
+              analyticsError={analyticsError}
+              onOpenProblem={handleOpenProblemInWorkspace}
+              onStartInterview={() => setWorkspaceMode('interview')}
+            />
+          )}
 
       {workspaceMode === 'ide' && (
         <CodingWorkspace
@@ -311,6 +341,8 @@ export default function CodingPractice() {
               ))}
             </div>
           )}
+        </>
+      )}
         </>
       )}
     </div>

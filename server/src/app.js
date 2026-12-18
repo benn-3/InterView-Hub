@@ -18,6 +18,7 @@ import flashcardRoutes from './routes/flashcardRoutes.js';
 import learningRoutes from './routes/learningRoutes.js';
 import interviewRoutes from './routes/interviewRoutes.js';
 import codingRoutes from './routes/codingRoutes.js';
+import masterAdminRoutes from './routes/masterAdminRoutes.js';
 
 export function createApp() {
   const app = express();
@@ -171,6 +172,7 @@ export function createApp() {
         learning: '/api/learning',
         interviews: '/api/interviews',
         coding: '/api/coding',
+        masterAdmin: '/api/master-admin',
       },
     });
   });
@@ -194,6 +196,7 @@ export function createApp() {
   app.use('/api/learning', learningRoutes);
   app.use('/api/interviews', interviewRoutes);
   app.use('/api/coding', codingRoutes);
+  app.use('/api/master-admin', masterAdminRoutes);
 
   // 9. 404 Handlers
   app.use('/api', (req, res) => {

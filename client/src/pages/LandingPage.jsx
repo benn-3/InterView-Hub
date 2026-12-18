@@ -310,7 +310,7 @@ export default function LandingPage() {
           <div className="feature-card">
             <div
               className="feature-icon-wrapper"
-              style={{ background: 'rgba(99, 102, 241, 0.15)', color: 'var(--accent-primary)' }}
+              style={{ background: 'var(--status-info-bg)', color: 'var(--status-info-text)', border: '1px solid var(--status-info-border)' }}
             >
               <BookOpen size={26} />
             </div>
@@ -325,7 +325,7 @@ export default function LandingPage() {
           <div className="feature-card">
             <div
               className="feature-icon-wrapper"
-              style={{ background: 'rgba(6, 182, 212, 0.15)', color: 'var(--accent-secondary)' }}
+              style={{ background: 'var(--status-warning-bg)', color: 'var(--status-warning-text)', border: '1px solid var(--status-warning-border)' }}
             >
               <HelpCircle size={26} />
             </div>
@@ -340,7 +340,7 @@ export default function LandingPage() {
           <div className="feature-card">
             <div
               className="feature-icon-wrapper"
-              style={{ background: 'rgba(16, 185, 129, 0.15)', color: 'var(--accent-success)' }}
+              style={{ background: 'var(--status-success-bg)', color: 'var(--status-success-text)', border: '1px solid var(--status-success-border)' }}
             >
               <Award size={26} />
             </div>
@@ -355,7 +355,7 @@ export default function LandingPage() {
           <div className="feature-card">
             <div
               className="feature-icon-wrapper"
-              style={{ background: 'rgba(245, 158, 11, 0.15)', color: 'var(--accent-warning)' }}
+              style={{ background: 'var(--status-warning-bg)', color: 'var(--status-warning-text)', border: '1px solid var(--status-warning-border)' }}
             >
               <Layers size={26} />
             </div>
@@ -370,7 +370,7 @@ export default function LandingPage() {
           <div className="feature-card">
             <div
               className="feature-icon-wrapper"
-              style={{ background: 'rgba(236, 72, 153, 0.15)', color: 'var(--accent-important)' }}
+              style={{ background: 'var(--status-danger-bg)', color: 'var(--status-danger-text)', border: '1px solid var(--status-danger-border)' }}
             >
               <Bookmark size={26} />
             </div>
@@ -385,7 +385,7 @@ export default function LandingPage() {
           <div className="feature-card">
             <div
               className="feature-icon-wrapper"
-              style={{ background: 'rgba(139, 92, 246, 0.15)', color: 'var(--accent-violet)' }}
+              style={{ background: 'var(--status-info-bg)', color: 'var(--status-info-text)', border: '1px solid var(--status-info-border)' }}
             >
               <BarChart3 size={26} />
             </div>

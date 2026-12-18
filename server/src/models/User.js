@@ -29,6 +29,35 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    // Role-based access control & account lifecycle
+    role: {
+      type: String,
+      enum: ['master_admin', 'admin', 'user'],
+      default: 'user',
+    },
+    permissions: {
+      type: [String],
+      default: [],
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
+    deactivatedAt: {
+      type: Date,
+      default: null,
+    },
+    deactivatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    sessionVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     // Timestamps
     lastLoginAt: {
       type: Date,
@@ -173,6 +202,15 @@ const userSchema = new mongoose.Schema(
   }
 );
 
+// Enforce at most one primary Master Admin document across the entire users collection
+userSchema.index(
+  { role: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { role: 'master_admin' },
+  }
+);
+
 import { computeActiveStreak } from '../services/streakService.js';
 
 // Method to get clean public user profile
@@ -184,6 +222,9 @@ userSchema.methods.toPublicProfile = function (timeZone = 'UTC') {
     email: this.email,
     name: this.name,
     picture: this.picture,
+    role: this.role || 'user',
+    permissions: Array.isArray(this.permissions) ? this.permissions : [],
+    isActive: this.isActive !== false,
     preferences: this.preferences,
     streak: activeStreak,
     createdAt: this.createdAt,

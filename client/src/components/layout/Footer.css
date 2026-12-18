@@ -1,18 +1,18 @@
-/* Footer.css */
+/* Footer.css - OneText Editorial Footer */
 
 .app-footer {
   width: 100%;
   border-top: 1px solid var(--border-color);
   background: var(--bg-secondary);
   color: var(--text-secondary);
-  font-size: 0.875rem;
-  padding: 1.25rem 2.5rem;
+  font-size: 0.85rem;
+  padding: 1.25rem var(--space-8);
   margin-top: auto;
   box-sizing: border-box;
 }
 
 .app-footer .footer-inner {
-  max-width: 1440px;
+  max-width: var(--content-max-width, 1380px);
   margin: 0 auto;
   display: flex;
   align-items: center;
@@ -22,7 +22,9 @@
 }
 
 .app-footer .footer-copyright {
-  font-size: 0.825rem;
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--text-muted);
 }
 
@@ -30,15 +32,15 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--text-secondary);
 }
 
 .app-footer .footer-author-link {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), border-color var(--transition-fast);
   border-bottom: 1px dashed var(--accent-primary);
   padding-bottom: 1px;
 }
@@ -52,42 +54,33 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.4rem 0.95rem;
+  padding: 0.42rem 1rem;
   border-radius: var(--radius-full);
-  background: var(--bg-tertiary);
+  background: var(--bg-card);
   border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  font-size: 0.825rem;
+  color: var(--text-primary);
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
   font-weight: 600;
   text-decoration: none;
-  transition: all var(--transition-fast);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
 }
 
 .app-footer .footer-contact-link:hover {
-  color: var(--text-primary);
-  background: var(--bg-card-hover);
-  border-color: var(--border-glow);
+  background: var(--bg-tertiary);
+  border-color: var(--border-light);
   transform: translateY(-1px);
-}
-
-.app-footer .footer-contact-link svg {
-  color: var(--text-primary);
-  transition: transform var(--transition-fast);
-}
-
-.app-footer .footer-contact-link:hover svg {
-  transform: scale(1.1);
 }
 
 @media (max-width: 1024px) {
   .app-footer {
-    padding: 1.25rem 1.5rem;
+    padding: 1.25rem var(--space-6);
   }
 }
 
 @media (max-width: 768px) {
   .app-footer {
-    padding: 1.25rem 1rem;
+    padding: 1.25rem var(--space-4);
   }
 
   .app-footer .footer-inner {

@@ -54,56 +54,35 @@ export default function Bookmarks() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.25rem' }}>
-          <Bookmark size={26} color="var(--accent-warning)" fill="currentColor" />
-          <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>Saved Bookmarks</h1>
+    <div className="page-stack">
+      <div className="page-header">
+        <div>
+          <span className="ot-eyebrow">Saved Library</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginTop: '0.25rem' }}>
+            <Bookmark size={24} color="var(--accent-primary)" fill="currentColor" />
+            <h1 className="page-title">Saved Bookmarks</h1>
+          </div>
+          <p className="page-subtitle">
+            Quickly access and revise your pinned study lessons and saved interview questions.
+          </p>
         </div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Quickly access and revise your pinned study lessons and saved interview questions
-        </p>
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: '0.75rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
+      <div className="tab-strip" style={{ width: 'fit-content', maxWidth: '100%' }}>
         <button
+          type="button"
           onClick={() => setActiveTab('lessons')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.45rem',
-            padding: '0.5rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            background: activeTab === 'lessons' ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
-            color: activeTab === 'lessons' ? '#ffffff' : 'var(--text-secondary)',
-            border: 'none',
-            fontSize: '0.875rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            transition: 'all var(--transition-fast)'
-          }}
+          className={`tab-btn ${activeTab === 'lessons' ? 'active' : ''}`}
         >
           <BookOpen size={16} />
           <span>Study Lessons ({bookmarkedTopics.length})</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('questions')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.45rem',
-            padding: '0.5rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            background: activeTab === 'questions' ? 'var(--accent-primary)' : 'var(--bg-tertiary)',
-            color: activeTab === 'questions' ? '#ffffff' : 'var(--text-secondary)',
-            border: 'none',
-            fontSize: '0.875rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            transition: 'all var(--transition-fast)'
-          }}
+          className={`tab-btn ${activeTab === 'questions' ? 'active' : ''}`}
         >
           <HelpCircle size={16} />
           <span>Interview Q&A ({bookmarkedQuestions.length})</span>
@@ -122,11 +101,7 @@ export default function Bookmarks() {
               actionLink="/subjects"
             />
           ) : (
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-              gap: '1.25rem'
-            }}>
+            <div className="safe-grid">
               {bookmarkedTopics.map(topic => (
                 <TopicCard
                   key={topic.id}
@@ -164,10 +139,9 @@ export default function Bookmarks() {
                 return (
                   <div
                     key={q.id}
-                    className="glass-panel"
+                    className="surface-card surface-card-padded"
                     style={{
-                      padding: '1.5rem',
-                      border: isMastered ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid var(--border-color)'
+                      borderColor: isMastered ? 'var(--status-success-border)' : undefined
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>

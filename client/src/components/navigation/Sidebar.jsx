@@ -17,8 +17,11 @@ import {
   HelpCircle,
   Building2,
   Compass,
+  ShieldCheck,
   X
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { isMasterAdminUser } from '../../../../shared/utils/adminRoles.js';
 import './Sidebar.css';
 
 const NAV_SECTIONS = [
@@ -68,6 +71,24 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile
 }) {
+  const { user } = useAuth();
+  const isMasterAdmin = isMasterAdminUser(user);
+
+  const visibleSections = React.useMemo(() => {
+    if (!isMasterAdmin) return NAV_SECTIONS;
+    return NAV_SECTIONS.map((sec) =>
+      sec.id === 'system'
+        ? {
+            ...sec,
+            items: [
+              { path: '/master-admin', label: 'Master Admin', icon: ShieldCheck },
+              ...sec.items,
+            ],
+          }
+        : sec
+    );
+  }, [isMasterAdmin]);
+
   useEffect(() => {
     if (!mobileOpen) return undefined;
     const handleKeyDown = (e) => {
@@ -127,7 +148,7 @@ export default function Sidebar({
         </div>
 
         <nav className="sidebar-nav" aria-label="Primary navigation">
-          {NAV_SECTIONS.map((section, idx) => (
+          {visibleSections.map((section, idx) => (
             <div
               key={section.id}
               className={`sidebar-section ${idx > 0 ? 'has-divider' : ''}`}

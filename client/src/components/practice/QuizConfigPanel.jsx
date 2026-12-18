@@ -12,6 +12,7 @@ const TIMER_MODES = [
 
 export default function QuizConfigPanel({
   mcqsData = [],
+  subjects = CURRICULUM_SUBJECTS,
   subjectSlug,
   difficulty,
   questionCount,
@@ -76,11 +77,12 @@ export default function QuizConfigPanel({
               onChange={(e) => onSubjectChange(e.target.value)}
             >
               <option value="all">All Subjects ({mcqsData.length} MCQs)</option>
-              {CURRICULUM_SUBJECTS.map((subj) => {
-                const count = mcqsData.filter((m) => matchesSubject(m.subject, subj.slug)).length;
+              {subjects.map((subj) => {
+                const slug = subj.slug || subj.id || subj.itemId;
+                const count = mcqsData.filter((m) => matchesSubject(m.subject, slug)).length;
                 return (
-                  <option key={subj.slug} value={subj.slug}>
-                    {subj.shortTitle} ({count} MCQs)
+                  <option key={slug} value={slug}>
+                    {subj.shortTitle || subj.title} ({count} MCQs)
                   </option>
                 );
               })}

@@ -101,34 +101,37 @@ export default function QuestionsPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+    <div className="page-stack">
       {/* Page Header */}
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.25rem' }}>
-          <HelpCircle size={28} color="var(--accent-primary)" />
-          <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>Technical Interview Q&A Library</h1>
+      <div className="page-header">
+        <div>
+          <span className="ot-eyebrow">Rubric Bank</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginTop: '0.25rem' }}>
+            <HelpCircle size={24} color="var(--accent-primary)" />
+            <h1 className="page-title">Technical Interview Q&A Library</h1>
+          </div>
+          <p className="page-subtitle">
+            Master {interviewQuestionsData.length} in-depth technical interview questions with model answers, evaluation rubrics, and conceptual deep-dives across {CURRICULUM_SUBJECTS.length} core domains.
+          </p>
         </div>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Master {interviewQuestionsData.length} in-depth technical interview questions with model answers, evaluation rubrics, and conceptual deep-dives across {CURRICULUM_SUBJECTS.length} core domains.
-        </p>
       </div>
 
       {/* Control Bar: Search & Filters */}
-      <div className="glass-panel" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="surface-card surface-card-padded" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', alignItems: 'center' }}>
           {/* Search Box */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '0.5rem',
-            padding: '0.6rem 0.9rem',
-            borderRadius: 'var(--radius-md)',
+            gap: '0.55rem',
+            padding: '0.55rem 1rem',
+            borderRadius: 'var(--radius-full)',
             background: 'var(--bg-tertiary)',
             border: '1px solid var(--border-color)',
             flex: 1,
-            minWidth: '240px'
+            minWidth: '220px'
           }}>
-            <Search size={18} color="var(--text-muted)" />
+            <Search size={17} color="var(--text-muted)" />
             <input
               type="text"
               placeholder="Search questions, concepts, answers (e.g. deadlock, CAP theorem, indexing)..."
@@ -138,7 +141,7 @@ export default function QuestionsPage() {
                 border: 'none',
                 background: 'transparent',
                 color: 'var(--text-primary)',
-                fontSize: '0.875rem',
+                fontSize: '0.9rem',
                 outline: 'none',
                 width: '100%'
               }}
@@ -146,19 +149,13 @@ export default function QuestionsPage() {
           </div>
 
           {/* Subject Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
             <Filter size={15} color="var(--text-muted)" />
             <select
               value={selectedSubject}
               onChange={(e) => setSelectedSubject(e.target.value)}
-              style={{
-                padding: '0.6rem 0.9rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.85rem'
-              }}
+              className="form-input"
+              style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.9rem' }}
             >
               <option value="all">All Subjects ({interviewQuestionsData.length})</option>
               {subjectsList.map(s => {
@@ -175,14 +172,8 @@ export default function QuestionsPage() {
             <select
               value={selectedDifficulty}
               onChange={(e) => setSelectedDifficulty(e.target.value)}
-              style={{
-                padding: '0.6rem 0.9rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-                fontSize: '0.85rem'
-              }}
+              className="form-input"
+              style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.9rem' }}
             >
               <option value="all">All Difficulties</option>
               <option value="easy">Easy</option>
@@ -193,34 +184,10 @@ export default function QuestionsPage() {
 
           {/* Expand / Collapse All buttons */}
           <div style={{ display: 'flex', gap: '0.5rem', marginLeft: 'auto' }}>
-            <button
-              onClick={expandAll}
-              style={{
-                padding: '0.5rem 0.85rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-secondary)',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
+            <button type="button" onClick={expandAll} className="btn-secondary btn-sm">
               Expand All
             </button>
-            <button
-              onClick={collapseAll}
-              style={{
-                padding: '0.5rem 0.85rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-secondary)',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
+            <button type="button" onClick={collapseAll} className="btn-secondary btn-sm">
               Collapse All
             </button>
           </div>
@@ -232,16 +199,7 @@ export default function QuestionsPage() {
             Showing <strong>{filteredQuestions.length}</strong> of {interviewQuestionsData.length} interview questions
           </span>
           {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--accent-primary)',
-                cursor: 'pointer',
-                fontSize: '0.8rem'
-              }}
-            >
+            <button type="button" onClick={() => setSearchQuery('')} className="btn-ghost btn-sm" style={{ color: 'var(--accent-primary)' }}>
               Clear Search
             </button>
           )}
@@ -271,58 +229,36 @@ export default function QuestionsPage() {
             return (
               <div
                 key={q.id}
-                className="glass-panel"
+                className="surface-card surface-card-padded"
                 style={{
-                  padding: '1.5rem',
-                  border: isMastered ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid var(--border-color)',
+                  borderColor: isMastered ? 'var(--status-success-border)' : undefined,
                   transition: 'all var(--transition-fast)'
                 }}
               >
                 {/* Header row: Subject, Category, Difficulty, Actions */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <span style={{
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      padding: '0.2rem 0.6rem',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--accent-primary-light)',
-                      color: 'var(--accent-primary)',
-                      textTransform: 'uppercase'
-                    }}>
+                    <span className="pill-badge pill-badge-neutral" style={{ color: 'var(--accent-primary)', textTransform: 'uppercase' }}>
                       {q.subject}
                     </span>
                     {q.category && (
-                      <span style={{
-                        fontSize: '0.75rem',
-                        fontWeight: 600,
-                        padding: '0.2rem 0.55rem',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-tertiary)',
-                        color: 'var(--text-secondary)'
-                      }}>
+                      <span className="pill-badge pill-badge-neutral">
                         {q.category}
                       </span>
                     )}
                     <DifficultyBadge difficulty={q.difficulty} />
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                     <button
+                      type="button"
                       onClick={() => handleToggleComplete(q.id)}
                       title={isMastered ? "Mark as unmastered" : "Mark as mastered"}
+                      className="btn-secondary btn-sm"
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.3rem',
-                        padding: '0.35rem 0.65rem',
-                        borderRadius: 'var(--radius-sm)',
-                        background: isMastered ? 'var(--accent-success-light)' : 'var(--bg-tertiary)',
-                        color: isMastered ? 'var(--accent-success)' : 'var(--text-muted)',
-                        border: `1px solid ${isMastered ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-color)'}`,
-                        fontSize: '0.75rem',
-                        fontWeight: 600,
-                        cursor: 'pointer'
+                        background: isMastered ? 'var(--status-success-bg)' : undefined,
+                        color: isMastered ? 'var(--status-success-text)' : undefined,
+                        borderColor: isMastered ? 'var(--status-success-border)' : undefined
                       }}
                     >
                       <CheckCircle2 size={13} />
@@ -330,15 +266,15 @@ export default function QuestionsPage() {
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => handleToggleBookmark(q.id)}
                       title={isBookmarked ? "Remove bookmark" : "Bookmark question"}
+                      className="btn-secondary btn-sm"
                       style={{
-                        padding: '0.35rem 0.55rem',
-                        borderRadius: 'var(--radius-sm)',
-                        background: isBookmarked ? 'var(--accent-warning-light)' : 'var(--bg-tertiary)',
-                        color: isBookmarked ? 'var(--accent-warning)' : 'var(--text-muted)',
-                        border: `1px solid ${isBookmarked ? 'rgba(245, 158, 11, 0.4)' : 'var(--border-color)'}`,
-                        cursor: 'pointer'
+                        paddingInline: '0.65rem',
+                        background: isBookmarked ? 'var(--status-warning-bg)' : undefined,
+                        color: isBookmarked ? 'var(--status-warning-text)' : undefined,
+                        borderColor: isBookmarked ? 'var(--status-warning-border)' : undefined
                       }}
                     >
                       <Bookmark size={14} fill={isBookmarked ? 'currentColor' : 'none'} />

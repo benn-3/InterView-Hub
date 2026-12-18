@@ -148,9 +148,15 @@ export function buildAssessmentResults({
       answeredCount += 1;
     }
 
+    const effectiveCorrectIdx =
+      serverAns && serverAns.correctOption !== undefined && serverAns.correctOption !== null
+        ? Number(serverAns.correctOption)
+        : typeof q.answer === 'number'
+          ? q.answer
+          : null;
     const isCorrect = serverAns
       ? Boolean(serverAns.isCorrect)
-      : !isUnanswered && selectedOriginalIndex === q.answer;
+      : !isUnanswered && effectiveCorrectIdx !== null && selectedOriginalIndex === effectiveCorrectIdx;
 
     if (isCorrect) {
       localCorrect += 1;
@@ -161,7 +167,10 @@ export function buildAssessmentResults({
       !isUnanswered && effectiveSelectedIdx !== null
         ? q.options?.[effectiveSelectedIdx] ?? null
         : null;
-    const correctText = q.options?.[q.answer] ?? '';
+    const correctText =
+      effectiveCorrectIdx !== null && effectiveCorrectIdx !== undefined
+        ? q.options?.[effectiveCorrectIdx] ?? ''
+        : 'Pending server verification';
 
     return {
       questionId: q.id,
@@ -172,11 +181,11 @@ export function buildAssessmentResults({
       displayOptions: q.displayOptions,
       selectedOriginalIndex: effectiveSelectedIdx,
       selectedText,
-      correctOriginalIndex: q.answer,
+      correctOriginalIndex: effectiveCorrectIdx,
       correctText,
       isCorrect,
       isUnanswered,
-      explanation: q.explanation,
+      explanation: serverAns?.explanation ?? q.explanation ?? '',
       relatedTopicId: q.relatedTopicId || null,
     };
   });

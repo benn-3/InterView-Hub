@@ -18,7 +18,10 @@ import {
   Layers,
   Clock
 } from 'lucide-react';
-import { getTopicById, getNextPreviousTopic, allMarkdownTopics, toSlug, getSubjectContent } from '../contentRegistry';
+import { toSlug, matchesSubject } from '../contentRegistry';
+import { extractHeadings } from '../utils/markdownParser';
+import { interviewQuestionsData } from '../data/interviewQuestions';
+import { usePublishedContent, usePublishedContentItem } from '../hooks/usePublishedContent';
 import {
   saveRecentTopic,
   getCompletedTopics,
@@ -44,24 +47,91 @@ export default function StudyMaterial() {
   const navigate = useNavigate();
   const progress = useProgress();
 
-  const topic = useMemo(() => {
-    return getTopicById(topicId) || allMarkdownTopics[0];
-  }, [topicId]);
+  const {
+    item: rawTopic,
+    loading: loadingTopic,
+    error: topicError,
+    notFound: topicNotFound,
+    reload: reloadTopic,
+  } = usePublishedContentItem('materials', topicId);
 
-  // Sidebar topics in the same subject
-  const subjectContent = useMemo(() => {
+  const { items: publishedSubjects } = usePublishedContent('subjects', { limit: 100 });
+  const { items: rawMaterials } = usePublishedContent('materials', { limit: 500 });
+  const { items: publishedMcqs } = usePublishedContent('mcqs', { limit: 500 });
+  const { items: publishedFlashcards } = usePublishedContent('flashcards', { limit: 500 });
+
+  const normalizedMaterials = useMemo(() => {
+    return rawMaterials.map((m) => {
+      const markdown = m.markdownBody || m.markdown || m.content || '';
+      return {
+        ...m,
+        id: m.id || m.itemId,
+        markdown,
+        headings: Array.isArray(m.headings) ? m.headings : extractHeadings(markdown),
+      };
+    });
+  }, [rawMaterials]);
+
+  const topic = useMemo(() => {
+    if (rawTopic) {
+      const markdown = rawTopic.markdownBody || rawTopic.markdown || rawTopic.content || '';
+      return {
+        ...rawTopic,
+        id: rawTopic.id || rawTopic.itemId,
+        markdown,
+        headings: Array.isArray(rawTopic.headings) ? rawTopic.headings : extractHeadings(markdown),
+      };
+    }
+    return null;
+  }, [rawTopic]);
+
+  const subjectSlugCandidate = topic ? topic.subjectId || toSlug(topic.subject) : '';
+  const subjectObj = useMemo(() => {
     if (!topic) return null;
-    return getSubjectContent(topic.subjectId || topic.subject);
-  }, [topic]);
+    return publishedSubjects.find((s) =>
+      matchesSubject(s.slug || s.id || s.itemId, subjectSlugCandidate)
+    );
+  }, [publishedSubjects, topic, subjectSlugCandidate]);
 
   const subjectTopics = useMemo(() => {
-    return subjectContent ? subjectContent.topics : [];
-  }, [subjectContent]);
+    if (!topic) return [];
+    return normalizedMaterials.filter((m) =>
+      matchesSubject(m.subjectId || m.subject, subjectSlugCandidate)
+    );
+  }, [normalizedMaterials, topic, subjectSlugCandidate]);
+
+  const subjectContent = useMemo(() => {
+    if (!topic) return null;
+    const mcqsCount = publishedMcqs.filter((q) =>
+      matchesSubject(q.subject, subjectSlugCandidate)
+    ).length;
+    const flashcardsCount = publishedFlashcards.filter((f) =>
+      matchesSubject(f.subject, subjectSlugCandidate)
+    ).length;
+    const questionsCount = interviewQuestionsData.filter((q) =>
+      matchesSubject(q.subject, subjectSlugCandidate)
+    ).length;
+    return {
+      slug: subjectObj?.itemId || subjectSlugCandidate,
+      topics: subjectTopics,
+      counts: {
+        topics: subjectTopics.length,
+        mcqs: mcqsCount,
+        flashcards: flashcardsCount,
+        questions: questionsCount,
+      },
+    };
+  }, [topic, subjectObj, subjectSlugCandidate, subjectTopics, publishedMcqs, publishedFlashcards]);
 
   const { prev: prevTopic, next: nextTopic } = useMemo(() => {
-    if (!topic) return { prev: null, next: null };
-    return getNextPreviousTopic(topic.id);
-  }, [topic]);
+    if (!topic || subjectTopics.length === 0) return { prev: null, next: null };
+    const idx = subjectTopics.findIndex((t) => t.id === topic.id);
+    if (idx === -1) return { prev: null, next: null };
+    return {
+      prev: idx > 0 ? subjectTopics[idx - 1] : null,
+      next: idx < subjectTopics.length - 1 ? subjectTopics[idx + 1] : null,
+    };
+  }, [topic, subjectTopics]);
 
   // Reactive study states
   const completedIds = getCompletedTopics();
@@ -88,12 +158,36 @@ export default function StudyMaterial() {
     }
   }, [topic]);
 
-  if (!topic) {
+  if (loadingTopic) {
+    return (
+      <div className="surface-card" aria-busy="true" aria-label="Loading study material">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div className="route-loader-bar" style={{ width: '48%', height: '28px' }} />
+          <div className="route-loader-bar" style={{ width: '72%' }} />
+          <div className="route-loader-card" style={{ height: '320px' }} />
+        </div>
+      </div>
+    );
+  }
+
+  if (topicError) {
     return (
       <EmptyState
         type="content"
-        title="Topic not found"
-        description="The requested interview topic could not be located."
+        title="Unable to load study guide"
+        description={topicError}
+        actionText="Retry"
+        onAction={reloadTopic}
+      />
+    );
+  }
+
+  if (topicNotFound || !topic) {
+    return (
+      <EmptyState
+        type="content"
+        title="Study guide unavailable"
+        description="This lesson may have been unpublished or removed by an administrator."
         actionText="Browse Subjects"
         actionLink="/subjects"
       />
@@ -130,13 +224,7 @@ export default function StudyMaterial() {
   const subjectSlug = subjectContent ? subjectContent.slug : toSlug(topic.subject);
 
   return (
-    <div style={{
-      display: 'grid',
-      gridTemplateColumns: '260px minmax(0, 1fr) 250px',
-      gap: '2rem',
-      alignItems: 'flex-start',
-      position: 'relative'
-    }}>
+    <div className="study-layout-grid">
       {/* LEFT COLUMN: Subject Topic Navigation */}
       <aside
         style={{
@@ -221,14 +309,14 @@ export default function StudyMaterial() {
 
         {/* TOPIC HEADER & STUDY CONTROLS */}
         <div
-          className="glass-panel"
+          className="surface-card"
           style={{
             padding: '1.5rem',
-            marginBottom: '2rem',
+            marginBottom: '1.75rem',
+            borderRadius: 'var(--radius-xl)',
             position: 'sticky',
             top: 'calc(var(--header-height) + 0.5rem)',
-            zIndex: 40,
-            backdropFilter: 'blur(16px)'
+            zIndex: 40
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
@@ -559,22 +647,22 @@ export default function StudyMaterial() {
         )}
 
         {/* PERSONAL NOTES SECTION */}
-        <div className="glass-panel" style={{ padding: '1.75rem', marginBottom: '2.5rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+        <div className="surface-card surface-card-padded" style={{ marginBottom: '2.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <FileEdit size={18} color="var(--accent-warning)" />
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0 }}>
+              <FileEdit size={18} color="var(--accent-primary)" />
+              <h3 className="card-title" style={{ margin: 0 }}>
                 My Personal Topic Notes
               </h3>
             </div>
             {noteSavedMessage && (
-              <span style={{ fontSize: '0.8rem', color: 'var(--accent-success)', fontWeight: 600 }}>
-                Notes saved to LocalStorage ✓
+              <span className="status-banner status-banner-success" style={{ padding: '0.25rem 0.7rem', fontSize: '0.78rem' }}>
+                Notes saved to LocalStorage
               </span>
             )}
           </div>
 
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: '0.85rem' }}>
             Write down interview tips, mnemonics, or tricky traps for this topic. Persisted automatically in your browser.
           </p>
 
@@ -583,37 +671,20 @@ export default function StudyMaterial() {
             onChange={(e) => setNoteContent(e.target.value)}
             placeholder="Example: '2NF removes partial dependency. 3NF removes transitive dependency...'"
             rows={4}
+            className="form-input"
             style={{
-              width: '100%',
-              padding: '0.85rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-code)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-code, #f1f5f9)',
-              caretColor: 'var(--text-code, #f1f5f9)',
-              fontSize: '0.9rem',
-              lineHeight: 1.5,
-              outline: 'none',
               resize: 'vertical',
-              marginBottom: '0.75rem'
+              lineHeight: 1.55,
+              marginBottom: '0.85rem',
+              fontFamily: 'var(--font-sans)'
             }}
           />
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button
+              type="button"
               onClick={handleSaveNote}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.35rem',
-                padding: '0.5rem 1.15rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--accent-primary)',
-                color: '#ffffff',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
+              className="btn-primary btn-sm"
             >
               <Save size={15} />
               <span>Save Note</span>

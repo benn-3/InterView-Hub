@@ -8,6 +8,7 @@ for (const q of canonicalMcqsData) {
     subject: q.subject,
     difficulty: q.difficulty || 'medium',
     answer: q.answer,
+    explanation: q.explanation || '',
     optionsCount: Array.isArray(q.options) ? q.options.length : 0,
     relatedTopicId: q.relatedTopicId || null,
   }));
@@ -27,6 +28,42 @@ export function getMcqAnswerKey(questionId) {
  */
 export function getMcqBankSize() {
   return answerKeyMap.size;
+}
+
+export function getMcqPostSubmissionDetails(questionId) {
+  const keyEntry = getMcqAnswerKey(questionId);
+  if (!keyEntry) return null;
+  return {
+    correctOption: keyEntry.answer,
+    explanation: keyEntry.explanation || '',
+  };
+}
+
+export function upsertMcqBankItem(item) {
+  if (!item?.itemId) return;
+  if (item.isDeleted || item.status !== 'published') {
+    answerKeyMap.delete(item.itemId);
+    return;
+  }
+  answerKeyMap.set(
+    item.itemId,
+    Object.freeze({
+      id: item.itemId,
+      subject: item.subject,
+      difficulty: item.difficulty || 'medium',
+      answer: Number(item.answer),
+      explanation: item.explanation || '',
+      optionsCount: Array.isArray(item.options) ? item.options.length : 0,
+      relatedTopicId: item.relatedTopicId || null,
+    })
+  );
+}
+
+export function replaceMcqBankFromDb(publishedDocs = []) {
+  answerKeyMap.clear();
+  for (const doc of publishedDocs) {
+    upsertMcqBankItem(doc);
+  }
 }
 
 /**
@@ -167,10 +204,12 @@ export function gradeQuizAnswers(
     return {
       questionId: keyEntry.id,
       selectedOption: isUnanswered ? -1 : selectedOption,
+      correctOption: keyEntry.answer,
       isCorrect,
       isUnanswered,
       subject: keyEntry.subject,
       difficulty: keyEntry.difficulty,
+      explanation: keyEntry.explanation || '',
       verified: true,
     };
   });

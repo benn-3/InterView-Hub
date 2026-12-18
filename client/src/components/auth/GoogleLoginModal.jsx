@@ -142,79 +142,64 @@ export default function GoogleLoginModal({ isOpen, onClose, onSuccess }) {
       onClick={onClose}
     >
       <div
-        className="glass-panel"
+        className="surface-card"
         style={{
           width: '100%',
-          maxWidth: '440px',
-          background: 'var(--bg-secondary)',
-          border: '1px solid var(--border-glow)',
+          maxWidth: '460px',
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border-light)',
           borderRadius: 'var(--radius-xl)',
-          padding: '2rem',
+          padding: '2.25rem',
           boxShadow: 'var(--shadow-xl)',
           position: 'relative',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
+          className="btn-ghost"
           style={{
             position: 'absolute',
-            top: '1.25rem',
-            right: '1.25rem',
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
+            top: '1rem',
+            right: '1rem',
+            minHeight: '34px',
+            width: '34px',
+            padding: 0,
           }}
           aria-label="Close dialog"
         >
-          <X size={20} />
+          <X size={18} />
         </button>
 
-        {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
           <div
             style={{
               width: '56px',
               height: '56px',
-              borderRadius: '50%',
-              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(16, 185, 129, 0.2) 100%)',
-              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-lg)',
+              background: 'var(--surface-navy)',
+              color: 'var(--ot-cream)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               margin: '0 auto 1rem auto',
             }}
           >
-            <ShieldCheck size={28} color="var(--accent-primary)" />
+            <ShieldCheck size={26} />
           </div>
 
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 800, marginBottom: '0.5rem' }}>
+          <h2 style={{ fontSize: '1.55rem', fontWeight: 700, marginBottom: '0.5rem' }}>
             Sign In to Interview Hub
           </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: '1.5' }}>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: '1.55' }}>
             Sync your lesson progress, saved questions, flashcard mastery, and quiz analytics to your cloud account.
           </p>
         </div>
 
-        {/* Error notification */}
         {(authError || internalError) && (
-          <div
-            style={{
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'rgba(239, 68, 68, 0.12)',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: 'var(--accent-danger)',
-              fontSize: '0.825rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              marginBottom: '1.25rem',
-            }}
-          >
-            <AlertCircle size={16} style={{ flexShrink: 0 }} />
+          <div className="status-banner status-banner--danger" style={{ marginBottom: '1.25rem' }}>
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
             <span>{authError || internalError}</span>
           </div>
         )}
@@ -222,22 +207,10 @@ export default function GoogleLoginModal({ isOpen, onClose, onSuccess }) {
         {/* Google Official Button Container */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem', minHeight: '50px' }}>
           {!isConfigured ? (
-            <div
-              style={{
-                width: '100%',
-                padding: '0.875rem',
-                borderRadius: 'var(--radius-md)',
-                background: 'rgba(234, 179, 8, 0.08)',
-                border: '1px solid rgba(234, 179, 8, 0.25)',
-                color: '#eab308',
-                fontSize: '0.8rem',
-                textAlign: 'left',
-                lineHeight: 1.5,
-              }}
-            >
-              <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>⚠️ Google Web Client ID Not Configured</div>
-              <div style={{ color: 'var(--text-secondary)' }}>
-                Set <code style={{ color: '#eab308', background: 'rgba(0,0,0,0.2)', padding: '0.1rem 0.3rem', borderRadius: '4px' }}>VITE_GOOGLE_CLIENT_ID</code> in root <code style={{ color: '#eab308', background: 'rgba(0,0,0,0.2)', padding: '0.1rem 0.3rem', borderRadius: '4px' }}>.env</code> with your OAuth Web Client ID and restart Vite.
+            <div className="status-banner status-banner--warning" style={{ width: '100%', textAlign: 'left', flexDirection: 'column', gap: '0.35rem' }}>
+              <div style={{ fontWeight: 700 }}>Google Web Client ID Not Configured</div>
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+                Set <code>VITE_GOOGLE_CLIENT_ID</code> in client configuration with your OAuth Web Client ID and restart Vite.
               </div>
             </div>
           ) : isSigningIn ? (

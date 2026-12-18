@@ -56,47 +56,66 @@ export default function LearningOverview({
     <div className="page-stack">
       {/* Readiness & 7-Category Breakdown */}
       <div className="lh-split-two">
-        <section className="surface-card" aria-labelledby="lh-readiness-title">
+        <section
+          className="ot-hero-band lh-readiness-hero"
+          style={{ padding: 'var(--space-6)' }}
+          aria-labelledby="lh-readiness-title"
+        >
           <div className="lh-list">
             <div className="lh-readiness-top">
               <div>
-                <div className="kpi-label" style={{ color: 'var(--accent-primary)' }}>
-                  Interview Readiness Score
+                <div className="ot-eyebrow" style={{ color: '#EFEEE3', marginBottom: '0.4rem' }}>
+                  <span className="ot-eyebrow-dot" aria-hidden="true" />
+                  <span>Interview Readiness Score</span>
                 </div>
-                <div id="lh-readiness-title" className="lh-score-num">
+                <div id="lh-readiness-title" className="lh-score-num" style={{ color: '#FFFFFF' }}>
                   {readiness.overallScore}
-                  <span className="lh-score-denom"> / 100</span>
+                  <span className="lh-score-denom" style={{ color: '#AEBBD8' }}> / 100</span>
                 </div>
-                <div className="lh-band-label">{readiness.readinessBand}</div>
+                <div className="lh-band-label" style={{ color: '#EFEEE3' }}>{readiness.readinessBand}</div>
               </div>
 
               <div className="lh-evidence-boxes">
-                <div className="lh-evidence-box">
-                  <div className="lh-evidence-label">Evidence Coverage</div>
+                <div
+                  className="lh-evidence-box lh-evidence-box--cream"
+                  style={{
+                    background: '#EFEEE3',
+                    borderColor: 'rgba(9, 23, 85, 0.16)',
+                    color: '#171923',
+                  }}
+                >
+                  <div className="lh-evidence-label" style={{ color: '#555B68' }}>Evidence Coverage</div>
                   <div
                     className="lh-evidence-val"
                     style={{
                       color:
                         readiness.coveredWeight >= 75
-                          ? 'var(--status-success-text)'
+                          ? '#465421'
                           : readiness.coveredWeight >= 40
-                          ? 'var(--accent-primary)'
-                          : 'var(--status-warning-text)',
+                          ? '#1937AD'
+                          : '#BE1809',
                     }}
                   >
                     {readiness.coveredWeight}%
                   </div>
-                  <div className="lh-evidence-sub">
+                  <div className="lh-evidence-sub" style={{ color: '#555B68' }}>
                     {readiness.readyCategoriesCount}/7 • {readiness.confidenceLabel || 'Evaluating'}
                   </div>
                 </div>
 
-                <div className="lh-evidence-box">
-                  <div className="lh-evidence-label">Verified Areas Avg</div>
-                  <div className="lh-evidence-val">
+                <div
+                  className="lh-evidence-box lh-evidence-box--navy"
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.08)',
+                    borderColor: 'rgba(208, 215, 234, 0.3)',
+                    color: '#FFFFFF',
+                  }}
+                >
+                  <div className="lh-evidence-label" style={{ color: '#AEBBD8' }}>Verified Areas Avg</div>
+                  <div className="lh-evidence-val" style={{ color: '#FFFFFF' }}>
                     {readiness.evidenceNormalizedScore !== null ? `${readiness.evidenceNormalizedScore}%` : 'N/A'}
                   </div>
-                  <div className="lh-evidence-sub">Scored areas only</div>
+                  <div className="lh-evidence-sub" style={{ color: '#BFC9E0' }}>Scored areas only</div>
                 </div>
               </div>
             </div>
@@ -104,16 +123,17 @@ export default function LearningOverview({
             <ProgressBar
               progress={readiness.overallScore}
               height={9}
+              color="#EFEEE3"
               ariaLabel={`Overall interview readiness score ${readiness.overallScore}%`}
             />
 
-            <div className="lh-policy-box">
-              <strong style={{ color: 'var(--text-primary)' }}>Normalization Policy: </strong>
+            <div className="lh-policy-box lh-policy-box--navy">
+              <strong>Normalization Policy: </strong>
               {readiness.normalizationPolicy}
             </div>
 
             {readiness.scoreDrivers?.length > 0 && (
-              <ul className="lh-drivers-list">
+              <ul className="lh-drivers-list lh-drivers-list--navy">
                 {readiness.scoreDrivers.map((drv, idx) => (
                   <li key={idx}>{drv}</li>
                 ))}
@@ -139,7 +159,7 @@ export default function LearningOverview({
                 <div key={cat.key} className="lh-category-row">
                   <div className="lh-category-head">
                     <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {cat.label} <span style={{ color: 'var(--text-muted)' }}>({cat.weight}%)</span>
+                      {cat.label} <span style={{ color: 'var(--text-soft)' }}>({cat.weight}%)</span>
                     </span>
 
                     {cat.hasEnoughData ? (

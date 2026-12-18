@@ -81,11 +81,11 @@ export default function SearchModal({ isOpen, onClose }) {
     >
       <div
         style={{
-          background: 'var(--bg-secondary)',
+          background: 'var(--bg-card)',
           border: '1px solid var(--border-light)',
-          borderRadius: 'var(--radius-lg)',
+          borderRadius: 'var(--radius-xl)',
           width: '100%',
-          maxWidth: '660px',
+          maxWidth: '680px',
           boxShadow: 'var(--shadow-xl)',
           overflow: 'hidden',
           display: 'flex',

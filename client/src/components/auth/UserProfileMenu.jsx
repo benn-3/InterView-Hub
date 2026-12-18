@@ -11,6 +11,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { isMasterAdminUser } from '../../../../shared/utils/adminRoles.js';
 import GoogleLoginModal from './GoogleLoginModal';
 
 export default function UserProfileMenu() {
@@ -120,7 +121,8 @@ export default function UserProfileMenu() {
               width: '28px',
               height: '28px',
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
+              background: 'var(--surface-navy)',
+              border: '1px solid var(--surface-navy-border)',
               color: '#ffffff',
               fontSize: '0.85rem',
               fontWeight: 800,
@@ -172,6 +174,29 @@ export default function UserProfileMenu() {
 
           {/* Quick links */}
           <div style={{ padding: '0.5rem' }}>
+            {isMasterAdminUser(user) && (
+              <Link
+                to="/master-admin"
+                onClick={() => setDropdownOpen(false)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.6rem',
+                  padding: '0.5rem 0.75rem',
+                  borderRadius: 'var(--radius-md)',
+                  color: 'var(--accent-primary)',
+                  background: 'var(--accent-primary-light)',
+                  textDecoration: 'none',
+                  fontSize: '0.825rem',
+                  fontWeight: 700,
+                  marginBottom: '0.25rem'
+                }}
+              >
+                <ShieldCheck size={15} />
+                <span>Master Admin Console</span>
+              </Link>
+            )}
+
             <Link
               to="/dashboard"
               onClick={() => setDropdownOpen(false)}

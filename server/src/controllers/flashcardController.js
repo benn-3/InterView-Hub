@@ -1,4 +1,5 @@
 import { dataService } from '../services/dataService.js';
+import { ensurePublishedContentLoaded } from '../services/contentManagementService.js';
 import {
   getAllCanonicalFlashcards,
   getCanonicalFlashcard,
@@ -190,6 +191,7 @@ async function processAuthoritativeCardReview(
  */
 export async function getDueFlashcards(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const {
       subject = 'all',
@@ -234,6 +236,7 @@ export async function getDueFlashcards(req, res, next) {
  */
 export async function getFlashcardStats(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const timeZone = req.query?.timeZone || 'UTC';
     const [progressMap, historyRes, activeSession] = await Promise.all([
@@ -268,6 +271,7 @@ export async function getFlashcardStats(req, res, next) {
  */
 export async function getFlashcardSubjectPerformance(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const progressMap = await dataService.getUserFlashcardReviewMap(user._id);
     const stats = computeRevisionDashboardStats({
@@ -292,6 +296,7 @@ export async function getFlashcardSubjectPerformance(req, res, next) {
  */
 export async function submitFlashcardReview(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const {
       flashcardId,
@@ -353,6 +358,7 @@ export async function submitFlashcardReview(req, res, next) {
  */
 export async function syncFlashcardReviews(req, res, next) {
   try {
+    await ensurePublishedContentLoaded();
     const user = req.user;
     const { events = [], timeZone = 'UTC' } = req.body;
 

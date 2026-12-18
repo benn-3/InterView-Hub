@@ -9,6 +9,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 import { createApp } from './app.js';
 import { connectDatabase, closeDatabase } from './config/database.js';
+import { ensurePublishedContentLoaded } from './services/contentManagementService.js';
 
 const PORT = process.env.PORT || 5001;
 
@@ -18,6 +19,9 @@ const app = createApp();
 // 2. Standalone server startup (local development & container environments)
 async function startServer() {
   await connectDatabase();
+  await ensurePublishedContentLoaded().catch((err) => {
+    console.warn('⚠️ [Content] Published bank warmup skipped:', err.message);
+  });
 
   const server = app.listen(PORT, () => {
     console.log(`\n======================================================`);

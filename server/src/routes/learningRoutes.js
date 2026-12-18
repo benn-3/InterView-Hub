@@ -9,12 +9,16 @@ import {
   getLearningAnalytics,
   getRolePreparation,
   createDiagnosticAssessment,
+  getPublishedLearningContent,
+  getPublishedLearningContentItem,
 } from '../controllers/learningController.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import {
   validateGenerateStudyPlan,
   validateStudyPlanTaskUpdate,
   validateDiagnosticStart,
+  validateContentEntityParam,
+  validateContentItemParam,
 } from '../validators/index.js';
 
 const router = Router();
@@ -30,5 +34,11 @@ router.patch('/plan/tasks/:taskId', validateStudyPlanTaskUpdate, updateDailyPlan
 router.get('/analytics', getLearningAnalytics);
 router.get('/roles/:roleId', getRolePreparation);
 router.post('/diagnostic', validateDiagnosticStart, createDiagnosticAssessment);
+router.get('/published-content/:entityType', validateContentEntityParam, getPublishedLearningContent);
+router.get(
+  '/published-content/:entityType/:itemId',
+  validateContentItemParam,
+  getPublishedLearningContentItem
+);
 
 export default router;

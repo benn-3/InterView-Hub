@@ -41,15 +41,29 @@
 }
 
 .brand-icon-box {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  background: var(--accent-primary);
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-navy);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #ffffff;
+  color: var(--ot-cream);
   flex-shrink: 0;
+  position: relative;
+  border: 1px solid rgba(166, 168, 180, 0.25);
+}
+
+.brand-icon-box::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ot-terracotta);
+  border: 2px solid var(--bg-secondary);
 }
 
 .brand-text {
@@ -59,17 +73,18 @@
 
 .brand-title {
   font-family: var(--font-heading);
-  font-size: 0.92rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
-  line-height: 1.1;
+  line-height: 1.05;
 }
 
 .brand-sub {
-  font-size: 0.68rem;
+  font-family: var(--font-heading);
+  font-size: 0.64rem;
   font-weight: 700;
-  color: var(--accent-secondary);
+  color: var(--ot-terracotta);
   letter-spacing: 0.14em;
 }
 
@@ -79,7 +94,7 @@
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   color: var(--text-secondary);
   background: transparent;
   border: 1px solid transparent;
@@ -98,7 +113,7 @@
   justify-content: center;
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full);
   color: var(--text-secondary);
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
@@ -114,7 +129,7 @@
   padding: var(--space-4) var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .sidebar-section {
@@ -130,9 +145,10 @@
 
 .sidebar-section-label {
   padding: 0 var(--space-3) var(--space-1);
-  font-size: 0.68rem;
+  font-family: var(--font-heading);
+  font-size: 0.66rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
@@ -140,7 +156,7 @@
 .sidebar-section-items {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .nav-link {
@@ -148,13 +164,13 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 36px;
+  min-height: 38px;
   padding: 0.45rem var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   color: var(--text-secondary);
   font-size: var(--text-supporting);
   font-weight: 500;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
+  transition: background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -162,6 +178,7 @@
 .sidebar.collapsed .nav-link {
   justify-content: center;
   padding: 0.55rem 0;
+  border-radius: var(--radius-md);
 }
 
 .nav-link:hover {
@@ -170,23 +187,22 @@
 }
 
 .nav-link.active {
-  color: var(--status-info-text);
-  background: var(--status-info-bg);
+  color: var(--surface-navy-ink);
+  background: var(--surface-navy);
   font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
-.nav-link.active::before {
+.nav-link.active::after {
   content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent-primary);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ot-olive);
+  flex-shrink: 0;
 }
 
-.sidebar.collapsed .nav-link.active::before {
+.sidebar.collapsed .nav-link.active::after {
   display: none;
 }
 
@@ -207,7 +223,7 @@
 @media (max-width: 768px) {
   .sidebar {
     transform: translateX(-100%);
-    width: 272px !important;
+    width: 276px !important;
     box-shadow: var(--shadow-xl);
   }
 
@@ -227,12 +243,12 @@
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(9, 13, 22, 0.58);
-    backdrop-filter: blur(3px);
+    background: rgba(3, 4, 9, 0.62);
+    backdrop-filter: blur(4px);
     z-index: 99;
   }
 
   .nav-link {
-    min-height: 40px;
+    min-height: 42px;
   }
 }

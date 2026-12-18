@@ -544,6 +544,9 @@ export default function Dashboard() {
         subjectCount={subjects.length}
         isServerSynced={isServerSynced}
         primaryAction={primaryAction}
+        readiness={readiness}
+        currentStreak={currentStreak}
+        longestStreak={longestStreak}
       />
 
       {syncError && (

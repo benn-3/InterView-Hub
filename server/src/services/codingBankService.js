@@ -99,6 +99,8 @@ const HIDDEN_TEST_CASES = new Map([
   ],
 ]);
 
+const publicCodingMap = new Map(codingProblemsCatalog.map((p) => [p.id, p]));
+
 export function isSupportedLanguage(lang) {
   return SUPPORTED_LANGUAGES.some((l) => l.id === lang);
 }
@@ -107,7 +109,7 @@ export function isSupportedLanguage(lang) {
  * Returns coding problems sanitized for frontend consumption (zero hidden test data).
  */
 export function getPublicCodingProblems() {
-  return codingProblemsCatalog.map((p) => {
+  return Array.from(publicCodingMap.values()).map((p) => {
     const hidden = HIDDEN_TEST_CASES.get(p.id) || [];
     return {
       ...p,
@@ -117,7 +119,7 @@ export function getPublicCodingProblems() {
 }
 
 export function getPublicCodingProblemById(problemId) {
-  const found = codingProblemsCatalog.find((p) => p.id === problemId);
+  const found = publicCodingMap.get(problemId);
   if (!found) return null;
   const hidden = HIDDEN_TEST_CASES.get(found.id) || [];
   return {
@@ -130,7 +132,7 @@ export function getPublicCodingProblemById(problemId) {
  * Backend-only helper returning public + hidden test cases for evaluation.
  */
 export function getAuthoritativeProblemForExecution(problemId, includeHidden = false) {
-  const found = codingProblemsCatalog.find((p) => p.id === problemId);
+  const found = publicCodingMap.get(problemId);
   if (!found) return null;
   const hiddenTests = HIDDEN_TEST_CASES.get(found.id) || [];
   return {
@@ -139,4 +141,27 @@ export function getAuthoritativeProblemForExecution(problemId, includeHidden = f
     hiddenTests: includeHidden ? hiddenTests : [],
     hiddenTestCount: hiddenTests.length,
   };
+}
+
+export function upsertCodingBankItem(item) {
+  if (!item?.itemId) return;
+  if (item.isDeleted || item.status !== 'published') {
+    publicCodingMap.delete(item.itemId);
+    HIDDEN_TEST_CASES.delete(item.itemId);
+    return;
+  }
+  const { hiddenTestCases = [], ...rest } = item;
+  publicCodingMap.set(item.itemId, {
+    ...rest,
+    id: item.itemId,
+  });
+  HIDDEN_TEST_CASES.set(item.itemId, Array.isArray(hiddenTestCases) ? hiddenTestCases : []);
+}
+
+export function replaceCodingBankFromDb(publishedDocs = []) {
+  publicCodingMap.clear();
+  HIDDEN_TEST_CASES.clear();
+  for (const doc of publishedDocs) {
+    upsertCodingBankItem(doc);
+  }
 }

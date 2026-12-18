@@ -632,3 +632,87 @@ export const validateUpdateCodingInterview = validate([
   body('elapsedSeconds').optional({ values: 'null' }).isInt({ min: 0, max: 86400 }),
   body('timeZone').optional().isString(),
 ]);
+
+/**
+ * Master Admin governance validators
+ */
+export const validateAdminUserIdParam = validate([
+  param('userId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .isLength({ min: 3, max: 64 })
+    .withMessage('Valid userId is required'),
+]);
+
+export const validateAdminUserStatus = validate([
+  param('userId').isString().trim().notEmpty(),
+  body('isActive')
+    .isBoolean()
+    .withMessage('isActive must be a boolean'),
+]);
+
+export const validateAdminPromote = validate([
+  body('userId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('Target userId is required'),
+  body('permissions')
+    .optional()
+    .isArray()
+    .withMessage('permissions must be an array of permission keys'),
+  body('permissions.*')
+    .optional()
+    .isIn(['manage_content', 'view_analytics', 'view_users', 'view_monitoring'])
+    .withMessage('Unsupported admin permission value'),
+]);
+
+export const validateAdminPermissionsUpdate = validate([
+  param('userId').isString().trim().notEmpty(),
+  body('permissions')
+    .isArray()
+    .withMessage('permissions must be an array of permission keys'),
+  body('permissions.*')
+    .optional()
+    .isIn(['manage_content', 'view_analytics', 'view_users', 'view_monitoring'])
+    .withMessage('Unsupported admin permission value'),
+]);
+
+export const validateContentEntityParam = validate([
+  param('entityType')
+    .isIn(['subjects', 'mcqs', 'flashcards', 'materials', 'coding'])
+    .withMessage('entityType must be subjects, mcqs, flashcards, materials, or coding'),
+]);
+
+export const validateContentItemParam = validate([
+  param('entityType')
+    .isIn(['subjects', 'mcqs', 'flashcards', 'materials', 'coding'])
+    .withMessage('Invalid content entityType'),
+  param('itemId')
+    .isString()
+    .trim()
+    .notEmpty()
+    .isLength({ max: 128 })
+    .withMessage('Valid itemId is required'),
+]);
+
+export const validateContentPublishToggle = validate([
+  param('entityType').isIn(['subjects', 'mcqs', 'flashcards', 'materials', 'coding']),
+  param('itemId').isString().trim().notEmpty(),
+  body('status')
+    .isIn(['published', 'draft'])
+    .withMessage('status must be published or draft'),
+]);
+
+export const validatePlatformSettingsUpdate = validate([
+  body('platformName').optional().isString().trim().isLength({ min: 2, max: 80 }),
+  body('maintenanceMode').optional().isBoolean(),
+  body('maintenanceMessage').optional().isString().trim().isLength({ max: 300 }),
+  body('allowNewRegistrations').optional().isBoolean(),
+  body('allowAiMockInterviews').optional().isBoolean(),
+  body('allowCodingWorkspace').optional().isBoolean(),
+  body('defaultDailyGoalTopics').optional().isInt({ min: 1, max: 50 }),
+  body('defaultDailyGoalQuestions').optional().isInt({ min: 1, max: 100 }),
+  body('sessionTtlDays').optional().isInt({ min: 1, max: 90 }),
+]);

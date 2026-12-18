@@ -48,28 +48,31 @@ export default function SearchPage() {
   const subjects = useMemo(() => getSubjects(), []);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+    <div className="page-stack">
       {/* Search Header */}
-      <div>
-        <h1 style={{ fontSize: '2rem', fontWeight: 800 }}>Search Study Material</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Full-text index across all markdown documents, code examples, tags and subject notes
-        </p>
+      <div className="page-header">
+        <div>
+          <span className="ot-eyebrow">Curriculum Index</span>
+          <h1 className="page-title" style={{ marginTop: '0.25rem' }}>Search Study Material</h1>
+          <p className="page-subtitle">
+            Full-text index across all markdown documents, code examples, tags, and subject notes.
+          </p>
+        </div>
       </div>
 
       {/* Search Box & Filters */}
-      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+      <div className="surface-card surface-card-padded">
         <div style={{
           display: 'flex',
           alignItems: 'center',
           gap: '0.75rem',
-          padding: '0.75rem 1rem',
-          borderRadius: 'var(--radius-md)',
+          padding: '0.75rem 1.1rem',
+          borderRadius: 'var(--radius-full)',
           background: 'var(--bg-tertiary)',
           border: '1px solid var(--border-color)',
           marginBottom: '1rem'
         }}>
-          <SearchIcon size={20} color="var(--accent-primary)" />
+          <SearchIcon size={18} color="var(--accent-primary)" />
           <input
             type="text"
             placeholder="Search keywords, concepts, questions... (e.g. polymorphism, 3NF, index, docker)"
@@ -81,19 +84,19 @@ export default function SearchPage() {
               border: 'none',
               outline: 'none',
               color: 'var(--text-primary)',
-              fontSize: '1rem'
+              fontSize: '0.95rem'
             }}
           />
           {query && (
-            <button onClick={() => setQuery('')} style={{ color: 'var(--text-muted)' }}>
-              <X size={18} />
+            <button type="button" onClick={() => setQuery('')} className="btn-ghost btn-sm" aria-label="Clear search">
+              <X size={16} />
             </button>
           )}
         </div>
 
         {/* Filter controls */}
-        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+        <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             <Filter size={15} />
             <span>Filter by:</span>
           </div>
@@ -101,14 +104,8 @@ export default function SearchPage() {
           <select
             value={selectedSubject}
             onChange={(e) => setSelectedSubject(e.target.value)}
-            style={{
-              padding: '0.4rem 0.8rem',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-primary)',
-              fontSize: '0.85rem'
-            }}
+            className="form-input"
+            style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.9rem' }}
           >
             <option value="all">All Subjects</option>
             {subjects.map(s => (
@@ -119,14 +116,8 @@ export default function SearchPage() {
           <select
             value={selectedDifficulty}
             onChange={(e) => setSelectedDifficulty(e.target.value)}
-            style={{
-              padding: '0.4rem 0.8rem',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-primary)',
-              fontSize: '0.85rem'
-            }}
+            className="form-input"
+            style={{ width: 'auto', minHeight: '38px', padding: '0.4rem 0.9rem' }}
           >
             <option value="all">All Difficulties</option>
             <option value="easy">Easy</option>
@@ -134,7 +125,7 @@ export default function SearchPage() {
             <option value="hard">Hard</option>
           </select>
 
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
+          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginLeft: 'auto', fontWeight: 600 }}>
             Found {totalCount} matching topics
           </span>
         </div>
@@ -150,20 +141,18 @@ export default function SearchPage() {
           onAction={() => { setQuery(''); setSelectedSubject('all'); setSelectedDifficulty('all'); }}
         />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
           {results.map((topic) => (
             <Link
               key={topic.id}
               to={`/topic/${topic.id}`}
-              className="glass-panel"
+              className="surface-card surface-card-padded interactive-card"
               style={{
-                padding: '1.5rem',
                 textDecoration: 'none',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                gap: '1.5rem',
-                transition: 'all var(--transition-fast)'
+                gap: '1.5rem'
               }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>

@@ -60,6 +60,31 @@ export function getCanonicalFlashcard(flashcardId) {
   return flashcardMap.get(String(flashcardId)) || null;
 }
 
+export function upsertFlashcardBankItem(item) {
+  if (!item?.itemId) return;
+  if (item.isDeleted || item.status !== 'published') {
+    flashcardMap.delete(item.itemId);
+    return;
+  }
+  flashcardMap.set(item.itemId, {
+    id: item.itemId,
+    subject: item.subject,
+    difficulty: item.difficulty || 'medium',
+    question: item.question,
+    answer: item.answer,
+    explanation: item.explanation || '',
+    relatedTopicId: item.relatedTopicId || null,
+    tags: Array.isArray(item.tags) ? item.tags : [],
+  });
+}
+
+export function replaceFlashcardBankFromDb(publishedDocs = []) {
+  flashcardMap.clear();
+  for (const doc of publishedDocs) {
+    upsertFlashcardBankItem(doc);
+  }
+}
+
 export function getAllCanonicalFlashcards() {
   return canonicalFlashcardsData;
 }
